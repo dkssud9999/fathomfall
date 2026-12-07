@@ -141,3 +141,43 @@ test('a lethal hit ends the run before nearby salvage can repair the hull', () =
   assert.equal(w.won, false);
   assert.equal(w.player.hp, 0);
 });
+
+test('rock cover stops dashes and blocks shots from both sides', () => {
+  const w = start();
+  w.layout.cover = [{ x: 548, y: 235, w: 70, h: 102 }];
+  w.veins = [];
+  w.player.x = 500;
+  w.player.y = 285;
+  w.player.shield = 0;
+  w.hostileShot(650, 285, Math.PI, 580);
+  w.setInput({ x: 1, dash: true });
+  for (let i = 0; i < 24; i++) w.step(1 / 90);
+  assert(w.player.x < 536 && w.player.x > 532);
+  assert.equal(w.player.hp, 100);
+  assert.equal(w.hostile.length, 0);
+
+  w.spawn('skitter', 665, 285, 0);
+  w.setInput({ aim: w.enemies.at(-1), fire: true });
+  for (let i = 0; i < 8; i++) w.step(1 / 90);
+  assert.equal(w.shots.length, 0);
+  assert.equal(w.enemies.at(-1).hp, w.enemies.at(-1).maxHp);
+});
+
+test('enemies advance around a rock corner instead of parking on the nearest waypoint', () => {
+  const w = start();
+  w.spawnQueue = [];
+  w.layout.cover = [{ x: 220, y: 169, w: 148, h: 59 }];
+  w.player.shield = 0;
+  w.spawn('skitter', 193, 141, 0);
+  for (let i = 0; i < 450 && w.player.hp === 100; i++) w.step(1 / 90);
+  assert(w.player.hp < 100);
+});
+
+test('walking into a supply cache grants its ore once', () => {
+  const w = start();
+  const cache = w.layout.cache;
+  Object.assign(w.player, { x: cache.x, y: cache.y });
+  for (let i = 0; i < 20; i++) w.step(1 / 90);
+  assert(cache.open);
+  assert.equal(w.ore, cache.amount);
+});

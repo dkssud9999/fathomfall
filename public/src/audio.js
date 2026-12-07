@@ -108,6 +108,10 @@ export class Sound {
         this.tone('sawtooth', 150, 42, .096, .24);
         this.noiseBurst(.12, .11, 1400);
         break;
+      case 'cache':
+        this.tone('triangle', 340, 690, .061, .22);
+        this.tone('sine', 680, 816, .048, .29, at + .08);
+        break;
       case 'pickup':
         this.tone('sine', 647, 941, .047, .095);
         break;

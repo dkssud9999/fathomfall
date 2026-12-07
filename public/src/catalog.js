@@ -25,23 +25,23 @@ export const BIOMES = [
   {
     name: 'The Mosswell', rooms: ['Lantern Grove', 'The Hollow Orchard'],
     boss: 'The Rootbound', tone: 'moss',
-    bg: '#102d28', floor: ['#17362d', '#193a31', '#18372f', '#1b3c32', '#15342d'],
-    shadow: '#0a1b1a', stone: '#2f4d41', trim: '#54785b', accent: '#a9e7a0',
-    glow: '#6edca2', dark: '#244d38', ore: '#9cefb8', edge: '#326548'
+    bg: '#222a34', floor: ['#252d34', '#292f38', '#253038', '#282e35', '#252c33'],
+    shadow: '#161d2a', stone: '#374653', trim: '#64756a', accent: '#b8dcad',
+    glow: '#71c4a3', dark: '#2d474a', ore: '#a4efcb', edge: '#3e605b'
   },
   {
     name: 'Glasswarren', rooms: ['The Shard Beds', 'Hall of Refraction'],
     boss: 'The Prism Warden', tone: 'glass',
-    bg: '#211d37', floor: ['#2b2643', '#332849', '#2e2747', '#302644', '#29243e'],
-    shadow: '#131224', stone: '#494263', trim: '#7d638c', accent: '#dcbbff',
-    glow: '#bc85f2', dark: '#45315c', ore: '#d5b0ff', edge: '#624778'
+    bg: '#232238', floor: ['#2d2943', '#302c48', '#2d2c46', '#2a2a42', '#29273f'],
+    shadow: '#181829', stone: '#4d4768', trim: '#897098', accent: '#ddc4ff',
+    glow: '#b592e5', dark: '#453a61', ore: '#d6b9fa', edge: '#695581'
   },
   {
     name: 'Embervein', rooms: ['The Cinder Shelf', 'The Last Furnace'],
     boss: 'The Crucible Heart', tone: 'ember',
-    bg: '#352124', floor: ['#40292c', '#472d30', '#432a2c', '#472b2e', '#3c272b'],
-    shadow: '#211518', stone: '#674240', trim: '#a56553', accent: '#ffc889',
-    glow: '#ffab6d', dark: '#653a32', ore: '#ffc47f', edge: '#8e4f3c'
+    bg: '#33252d', floor: ['#392c30', '#3a2d34', '#3b2d33', '#3f3034', '#37292f'],
+    shadow: '#201a24', stone: '#624751', trim: '#a47163', accent: '#ffc889',
+    glow: '#f39863', dark: '#5d3e3e', ore: '#ffc47f', edge: '#845548'
   }
 ];
 
@@ -80,7 +80,7 @@ export const SOCKET_EDGES = [[0, 1], [1, 2], [3, 4], [4, 5], [0, 3], [1, 4], [2,
 export const ROUTES = {
   grove: { name: 'Quiet Trail', glyph: 'leaf', description: 'Start with a 22 hull repair and gentler waves.', health: 22, yield: 1, speed: .91, veins: 0 },
   vein: { name: 'Rich Seam', glyph: 'prism', description: 'Two extra ore veins to harvest.', health: 0, yield: 1, speed: 1, veins: 2 },
-  surge: { name: 'Wild Current', glyph: 'bolt', description: 'Foes move 15% faster and drop 30% more charge.', health: 0, yield: 1.3, speed: 1.15, veins: 0 }
+  surge: { name: 'Wild Current', glyph: 'bolt', description: 'More foes, 15% faster. Each drops 30% more charge.', health: 0, yield: 1.3, speed: 1.15, veins: 0 }
 };
 
 export const FORGE = {

@@ -2,9 +2,11 @@ import { WIDTH, HEIGHT, WEAPONS, RELICS, SCHOOLS, clamp, dailySeed, newSeed, nor
 import { World } from './world.js';
 import { Scene, icon } from './scene.js';
 import { Sound } from './audio.js';
+import { Vista } from './vista.js';
+import { t, catalogText, biomeText, getLanguage, languageFor, setLanguage } from './locale.js';
 import {
   points, clock, loadoutPanel, draftPanel, campPanel, pausePanel, quitPanel, resultPanel,
-  controlsPanel, guidePanel
+  controlsPanel, guidePanel, settingsPanel, weapon
 } from './panels.js';
 
 const $ = id => document.getElementById(id);
@@ -18,6 +20,9 @@ const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const coarse = matchMedia('(pointer: coarse)');
 const portrait = matchMedia('(orientation: portrait)');
 const stored = readSave();
+const params = new URLSearchParams(location.search);
+setLanguage(languageFor(params.get('lang'), stored.language, navigator.language));
+const vista = new Vista($('title-art'));
 const sound = new Sound(stored.audio !== false);
 const scene = new Scene(canvas, reducedEffects);
 const world = new World(onWorldEvent);
@@ -72,7 +77,7 @@ function resetInput() {
 function setAudioButton() {
   const toggle = $('sound-toggle');
   const muted = !sound.enabled;
-  const label = muted ? 'Unmute audio' : 'Mute audio';
+  const label = t(muted ? 'unmute' : 'mute');
   toggle.innerHTML = icon(muted ? 'mute' : 'sound');
   toggle.setAttribute('aria-label', label);
   toggle.setAttribute('aria-pressed', String(muted));
@@ -90,20 +95,43 @@ function showToast(message) {
 function syncRecord() {
   const label = $('home-record');
   label.hidden = !stored.best;
-  if (stored.best) label.textContent = 'Best score  ' + points(stored.best.score) + '  ·  Chamber ' + stored.best.depth + ' / 6';
+  if (stored.best) label.textContent = t('bestScore', { score: points(stored.best.score), depth: stored.best.depth });
+}
+
+function applyLocale() {
+  const language = getLanguage();
+  document.documentElement.lang = language;
+  document.title = t('game');
+  document.querySelector('meta[name="description"]').content = t('metaDescription');
+  document.querySelectorAll('[data-text]').forEach(node => { node.textContent = t(node.dataset.text); });
+  document.querySelectorAll('[data-aria]').forEach(node => node.setAttribute('aria-label', t(node.dataset.aria)));
+  document.querySelectorAll('[data-title]').forEach(node => { node.title = t(node.dataset.title); });
+  const label = $('language-label');
+  label.textContent = language === 'ko' ? '한국어' : 'EN';
+  label.lang = language;
+  canvas.setAttribute('aria-label', t(touch ? 'arenaTouch' : 'arena'));
+  setAudioButton();
+  syncRecord();
+  if (world.mode !== 'idle') {
+    updateRoomLabel();
+    updateSlots();
+    updateHud();
+  }
 }
 
 function syncTouch() {
   frame.classList.toggle('touch-portrait', touch && portrait.matches);
   screen.classList.toggle('touch-input', touch);
   $('touch-deck').hidden = !touch;
+  canvas.setAttribute('aria-label', t(touch ? 'arenaTouch' : 'arena'));
   scene.layout(touch && portrait.matches);
 }
 
 function refreshModal() {
   const pages = {
     loadout: () => loadoutPanel({ ...loadout, record: loadout.daily && stored.daily?.seed === loadout.seed ? stored.daily : null }),
-    controls: () => controlsPanel(sound.enabled, reducedEffects()),
+    controls: controlsPanel,
+    settings: () => settingsPanel(sound.enabled, reducedEffects()),
     guide: () => guidePanel(guideTab),
     pause: () => pausePanel(world, socket),
     camp: () => campPanel(world, socket),
@@ -218,9 +246,18 @@ function updateSlots() {
   $('deck-relics').innerHTML = world.relics.map(slot => {
     if (!slot) return '<span class="deck-slot empty"></span>';
     const relic = RELICS[slot.id];
-    return '<span class="deck-slot" style="--item:' + SCHOOLS[relic.school].color + '" title="' + relic.name + '">' +
+    return '<span class="deck-slot" style="--item:' + SCHOOLS[relic.school].color + '" title="' + catalogText('relic', slot.id, relic).name + '">' +
       icon(relic.glyph) + '</span>';
   }).join('');
+}
+
+function updateRoomLabel() {
+  const zone = biomeText(world.zone);
+  $('depth-label').textContent = t('depth', { depth: world.depth + 1 }) + ' · ' + zone.name;
+  $('room-title').textContent = zone.rooms[world.depth % 2];
+  $('weapon-name').innerHTML = icon(world.weapon.glyph) + '<span>' + weapon(world.weaponId).name + '</span>';
+  $('chamber-track').innerHTML = Array.from({ length: 6 }, (_, i) =>
+    '<i class="' + (i < world.depth ? 'cleared' : i === world.depth ? 'current' : '') + '"></i>').join('');
 }
 
 function onWorldEvent(event, id) {
@@ -235,9 +272,7 @@ function onWorldEvent(event, id) {
       scene.room(world);
       closeModal(true);
       window.scrollTo(0, 0);
-      $('depth-label').textContent = 'Chamber ' + (world.depth + 1) + ' / 6  ·  ' + world.biome.name;
-      $('room-title').textContent = world.roomName;
-      $('weapon-name').innerHTML = icon(world.weapon.glyph) + '<span>' + world.weapon.name + '</span>';
+      updateRoomLabel();
       updateSlots();
       updateHud();
       break;
@@ -250,8 +285,11 @@ function onWorldEvent(event, id) {
       if (world.mode === 'camp') openModal('camp');
       else {
         closeModal(true);
-        showToast(RELICS[id].name + ' installed');
+        showToast(t('relicInstalled', { name: catalogText('relic', id, RELICS[id]).name }));
       }
+      break;
+    case 'cache':
+      showToast(t('cacheFound'));
       break;
     case 'camp':
       socket = -1;
@@ -279,9 +317,9 @@ function updateHud() {
   $('hull-fill').style.width = p.hp / p.maxHp * 100 + '%';
   $('hull-meter').classList.toggle('critical', p.hp <= p.maxHp * .25);
   $('charge-fill').style.width = Math.min(1, world.charge / world.chargeTarget) * 100 + '%';
-  $('level-text').textContent = 'LV ' + String(world.level).padStart(2, '0');
+  $('level-text').textContent = t('level', { level: world.level });
   $('ore-text').textContent = world.ore;
-  $('dash-text').textContent = p.dash > 0 ? p.dash.toFixed(1) + 's' : 'Ready';
+  $('dash-text').textContent = p.dash > 0 ? t('remaining', { time: p.dash.toFixed(1) }) : t('ready');
   $('touch-dash').style.setProperty('--dash-fraction', (1 - p.dash / world.stats.dash) * 100 + '%');
   $('score-text').textContent = points(world.score);
   $('run-clock').textContent = clock(world.elapsed);
@@ -290,30 +328,32 @@ function updateHud() {
   const boss = world.enemies.find(enemy => enemy.kind === 'boss' && !enemy.dead);
   $('boss-hud').hidden = !boss;
   if (boss) {
-    $('boss-name').textContent = world.biome.boss;
+    $('boss-name').textContent = biomeText(world.zone).boss;
     $('boss-fill').style.width = Math.max(0, boss.hp / boss.maxHp) * 100 + '%';
   }
   const banner = world.banner;
   $('room-banner').classList.toggle('boss', banner?.kind === 'boss');
-  $('room-banner').style.opacity = banner && !boss ? Math.max(0, Math.min(1, banner.life * 3, (banner.max - banner.life) * 6)) :
-    banner?.title === 'Guardian enraged' ? Math.max(0, Math.min(1, banner.life * 3)) : 0;
-  $('banner-title').textContent = banner?.title ?? '';
-  $('banner-detail').textContent = banner?.detail ?? '';
+  $('room-banner').style.opacity = banner && (!boss || banner.title === 'guardianRage') ?
+    Math.max(0, Math.min(1, banner.life * 3, (banner.max - banner.life) * 6)) : 0;
+  const zone = biomeText(world.zone);
+  $('banner-title').textContent = !banner ? '' : banner.title === 'room' ? zone.rooms[world.depth % 2] :
+    banner.title === 'guardian' ? zone.boss : t(banner.title, { wave: world.wave + 1 });
+  $('banner-detail').textContent = !banner?.detail ? '' : banner.detail === 'biome' ? zone.name : t(banner.detail);
   $('take-lift').hidden = world.stage !== 'clear' || world.depth === 5 || world.clearTime < .45 || world.mode !== 'play';
-  $('wave-flag').textContent = world.stage === 'clear' ? 'Clear' : world.isBoss ? 'Guardian' : 'Wave ' + (world.wave + 1) + ' / 3';
+  $('wave-flag').textContent = world.stage === 'clear' ? t('cleared') : world.isBoss ? t('guardian') : t('waveCount', { wave: world.wave + 1 });
   const hint = $('stage-hint');
-  const tutorial = world.depth === 0 && world.roomTime < 7;
-  const harvest = world.stage === 'clear' && world.clearTime > .45 && world.depth < 5 && world.veins.some(vein => !vein.dead);
+  const tutorial = world.depth === 0 && world.roomTime < 8;
+  const harvest = world.stage === 'clear' && world.clearTime > .45 && world.depth < 5;
+  const cache = world.layout.cache && !world.layout.cache.open;
   hint.hidden = !((tutorial || harvest) && world.mode === 'play');
-  hint.textContent = harvest ? 'Harvest remaining veins or take the lift' :
-    touch ? 'Move with the stick · Aim is automatic' : 'WASD move · Hold click to fire · Space dash';
+  hint.textContent = t(harvest ? cache ? 'hintCache' : 'hintHarvest' : touch ? 'hintTouch' : 'hintKeys');
 }
 
 function toggleAuto() {
   if (world.mode !== 'play') return;
   auto = !auto;
   updateHud();
-  showToast(auto ? 'Auto-fire on' : 'Auto-fire off');
+  showToast(t(auto ? 'autoFireOn' : 'autoFireOff'));
 }
 
 async function copySeed() {
@@ -322,13 +362,14 @@ async function copySeed() {
   url.hash = '';
   url.searchParams.set('seed', world.seed);
   if (world.daily) url.searchParams.set('daily', '1');
+  if (getLanguage() === 'ko') url.searchParams.set('lang', 'ko');
   try {
     await navigator.clipboard.writeText(url.href);
-    showToast('Seed link copied');
+    showToast(t('seedCopied'));
   } catch {
     const field = document.createElement('input');
     field.className = 'copy-field';
-    field.setAttribute('aria-label', 'Seed link');
+    field.setAttribute('aria-label', t('seedLink'));
     field.value = url.href;
     field.readOnly = true;
     content.querySelector('.result-seed').replaceWith(field);
@@ -359,7 +400,7 @@ function chooseSocket(index) {
 }
 
 function closeAction() {
-  if (kind === 'controls' || kind === 'guide') returnFromHelp();
+  if (kind === 'controls' || kind === 'guide' || kind === 'settings') returnFromHelp();
   else if (kind === 'loadout') {
     if (world.mode === 'result') openModal('result');
     else closeModal();
@@ -389,13 +430,28 @@ document.addEventListener('click', event => {
       sound.toggle(stored.audio);
       save();
       setAudioButton();
-      if (kind === 'controls') refreshModal();
+      if (kind === 'settings') refreshModal();
       break;
     case 'effects':
       stored.reduced = !reducedEffects();
       save();
       refreshModal();
       break;
+    case 'settings': openHelp('settings'); break;
+    case 'language': {
+      stored.language = id;
+      setLanguage(id);
+      save();
+      const url = new URL(location.href);
+      if (url.searchParams.has('lang')) {
+        url.searchParams.set('lang', id);
+        history.replaceState(null, '', url);
+      }
+      $('toast').hidden = true;
+      applyLocale();
+      refreshModal();
+      break;
+    }
     case 'controls': openHelp('controls'); break;
     case 'guide': openHelp('guide'); break;
     case 'guide-tab': guideTab = id; refreshModal(); break;
@@ -432,6 +488,18 @@ panel.addEventListener('cancel', event => {
   event.preventDefault();
   closeAction();
 });
+
+function previewSlot(target) {
+  const card = target.closest('[data-preview-slot]');
+  const index = Number(card?.dataset.previewSlot ?? -1);
+  for (const cell of content.querySelectorAll('.socket')) {
+    cell.classList.toggle('in-preview', index >= 0 && Number(cell.dataset.index) === index);
+  }
+}
+
+content.addEventListener('pointerover', event => previewSlot(event.target));
+content.addEventListener('pointerleave', () => previewSlot(content));
+content.addEventListener('focusin', event => previewSlot(event.target));
 
 document.addEventListener('keydown', event => {
   const { code, repeat, target } = event;
@@ -574,6 +642,7 @@ function frameLoop(now) {
       accumulator -= STEP;
     }
   } else accumulator = 0;
+  if (!home.hidden) vista.draw(now, reducedEffects());
   if (world.mode !== 'idle') {
     if (now - lastHud > 72) {
       updateHud();
@@ -585,10 +654,8 @@ function frameLoop(now) {
 }
 
 document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon(node.dataset.icon); });
-setAudioButton();
+applyLocale();
 syncTouch();
-syncRecord();
-const params = new URLSearchParams(location.search);
 const sharedSeed = normalizeSeed(params.get('seed'));
 if (sharedSeed) openLoadout(params.get('daily') === '1', sharedSeed);
 requestAnimationFrame(frameLoop);

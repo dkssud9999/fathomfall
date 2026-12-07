@@ -2,6 +2,7 @@ import {
   WIDTH, HEIGHT, WALL, TAU, WEAPONS, BIOMES, RELICS, SCHOOLS, ROUTES, FORGE, ENEMIES,
   WAVE_SETS, clamp, distance, angleTo, lerp, rng, pick, shuffle, circuit, suggestSocket
 } from './catalog.js';
+import { roomLayout, coverHit, moveActor, coverWaypoint, spawnPoint } from './rooms.js';
 
 const CENTER = { x: WIDTH / 2, y: HEIGHT / 2 };
 const PLAYER_RADIUS = 13;
@@ -60,6 +61,7 @@ export class World {
     this.random = rng(this.roomSeed);
     this.layoutRandom = rng(this.roomSeed + '/waves');
     this.shotRandom = rng(this.roomSeed + '/shot');
+    this.layout = roomLayout(this.roomSeed, this.zone, this.isBoss);
     this.roomTime = 0;
     this.wave = 0;
     this.waveWait = 0;
@@ -82,19 +84,17 @@ export class World {
     if (this.route?.health) this.heal(this.route.health);
 
     const oreRandom = rng(this.roomSeed + '/ore');
-    const locations = shuffle([
-      [156, 135], [485, 104], [779, 126], [840, 385], [655, 462], [304, 459], [105, 356]
-    ], oreRandom);
-    this.veins = locations.slice(0, (this.isBoss ? 2 : 4) + (this.route?.veins ?? 0)).map(([x, y]) => ({
-      x: x + (oreRandom() - .5) * 48, y: y + (oreRandom() - .5) * 44,
+    const locations = shuffle(this.layout.ore, oreRandom);
+    this.veins = locations.slice(0, (this.isBoss ? 2 : 4) + (this.route?.veins ?? 0)).map(({ x, y }) => ({
+      ...spawnPoint(this.layout.cover, { x: x + (oreRandom() - .5) * 24, y: y + (oreRandom() - .5) * 24 }, 19),
       hp: 27 + this.zone * 8, radius: 17, flash: 0, seed: oreRandom(), dead: false
     }));
     if (this.isBoss) {
       this.spawnQueue.push({ kind: 'boss', x: CENTER.x, y: 158, at: 1.05 });
-      this.banner = { title: this.biome.boss, detail: 'GUARDIAN', life: 2.8, max: 2.8, kind: 'boss' };
+      this.banner = { title: 'guardian', detail: 'guardian', life: 2.8, max: 2.8, kind: 'boss' };
     } else {
       this.prepareWave();
-      this.banner = { title: this.roomName, detail: this.biome.name, life: 2.45, max: 2.45 };
+      this.banner = { title: 'room', detail: 'biome', life: 2.45, max: 2.45 };
     }
     this.notify('room');
   }
@@ -103,22 +103,26 @@ export class World {
     const wave = WAVE_SETS[this.zone][this.wave];
     const offset = this.roomTime + (this.wave ? .42 : .72);
     const p = this.player;
-    const angle = this.layoutRandom() * TAU;
-    const extras = Array.from({ length: this.zone * 2 + (this.route?.speed > 1 ? 2 : 0) }, () =>
-      pick(this.zone === 2 ? ['ram', 'seer', 'split', 'bloom'] : ['skitter', 'ram', 'seer'], this.layoutRandom));
-    const kinds = shuffle([...wave, ...extras], this.layoutRandom);
+    const side = this.layoutRandom() < .5 ? -1 : 1;
+    const offsetY = (this.layoutRandom() - .5) * 88;
+    const extras = this.zone + (this.route?.speed > 1 ? 2 : 0);
+    const kinds = [...wave];
+    for (let i = 0; i < extras; i++) {
+      kinds.push(pick(this.zone === 2 ? ['ram', 'seer', 'split', 'bloom'] : ['skitter', 'ram', 'seer'], this.layoutRandom));
+    }
     this.spawnQueue = kinds.map((kind, i) => {
-      const direction = angle + i * TAU / kinds.length + (this.layoutRandom() - .5) * .52;
-      let x = CENTER.x + Math.cos(direction) * (285 + this.layoutRandom() * 148);
-      let y = CENTER.y + Math.sin(direction) * (174 + this.layoutRandom() * 61);
-      if (distance({ x, y }, p) < 162) {
-        x = WIDTH - x;
-        y = HEIGHT - y;
-      }
-      return { kind, x, y, at: offset + i * (this.wave ? .17 : .24) };
-    });
+      const support = kind === 'seer' || kind === 'bloom';
+      const flank = i % 2 === 0 ? side : -side;
+      const center = (i % 4 < 2 ? -1 : 1) * (116 + this.wave * 22);
+      const anchor = {
+        x: CENTER.x + flank * (support ? 365 : 247 - this.wave * 36 + this.layoutRandom() * 93),
+        y: CENTER.y + center + (this.layoutRandom() - .5) * 91 + offsetY
+      };
+      const point = spawnPoint(this.layout.cover, anchor, ENEMIES[kind].radius + 9, p, this.wave ? 154 : 181);
+      return { kind, ...point, at: offset + Math.floor(i / 2) * (this.wave ? .36 : .42) + (support ? .14 : i % 2 * .08) };
+    }).sort((a, b) => a.at - b.at);
     if (this.wave) {
-      this.banner = { title: 'Wave ' + (this.wave + 1), detail: '', life: 1.25, max: 1.25 };
+      this.banner = { title: 'wave', detail: '', life: 1, max: 1 };
       this.notify('wave');
     }
   }
@@ -127,9 +131,10 @@ export class World {
     const boss = kind === 'boss';
     const type = ENEMIES[kind];
     const hp = boss ? BOSS_HP[this.zone] : Math.round(type.hp * (1 + this.zone * .31));
+    const radius = boss ? 39 + this.zone * 3 : type.radius;
+    const point = spawnPoint(this.layout.cover, { x, y }, radius + 3);
     this.enemies.push({
-      id: ++this.count, kind, x, y, hp, maxHp: hp,
-      radius: boss ? 39 + this.zone * 3 : type.radius,
+      id: ++this.count, kind, ...point, hp, maxHp: hp, radius,
       speed: boss ? 44 + this.zone * 8 : type.speed * (1 + this.zone * .07) * (this.route?.speed ?? 1),
       color: boss ? this.biome.accent : type.color, hit: 0, spawn: protection,
       cooldown: boss ? .65 : 1.05 + this.random() * 1.1,
@@ -359,31 +364,47 @@ export class World {
       p.vx = lerp(p.vx, dx * 242, easing);
       p.vy = lerp(p.vy, dy * 242, easing);
     }
-    p.x = clamp(p.x + p.vx * dt, WALL + PLAYER_RADIUS, WIDTH - WALL - PLAYER_RADIUS);
-    p.y = clamp(p.y + p.vy * dt, WALL + PLAYER_RADIUS, HEIGHT - WALL - PLAYER_RADIUS);
-    if ((i.fire || (i.auto && target)) && p.fire === 0) this.fireWeapon();
+    moveActor(p, p.vx * dt, p.vy * dt, PLAYER_RADIUS, this.layout.cover);
+    if (i.dash && p.dashLeft > 0 && !inputLength) p.angle = Math.atan2(p.dashY, p.dashX);
+    const cache = this.layout.cache;
+    if (cache && !cache.open && distance(cache, p) < 29 && !coverHit(this.layout.cover, p, cache)) {
+      cache.open = true;
+      this.ore += cache.amount;
+      this.score += 85;
+      this.sparks(cache.x, cache.y, '#f5b16d', 19, 115, 4);
+      this.label(cache.x, cache.y - 14, '+' + cache.amount, '#ffcd83');
+      this.notify('cache');
+    }
+    if ((i.fire || (i.auto && target && !coverHit(this.layout.cover, p, target))) && p.fire === 0) this.fireWeapon();
     if (this.build.ranks.wisp && p.wisp === 0) this.fireWisp();
   }
 
   target(source, includeOre = false) {
-    let target = null, nearest = Infinity;
+    let target = null, nearest = Infinity, blocked = null, blockedDistance = Infinity;
     for (const enemy of this.enemies) {
       if (enemy.dead || enemy.spawn > 0) continue;
       const gap = distance(source, enemy);
+      if (coverHit(this.layout.cover, source, enemy, 2)) {
+        if (gap < blockedDistance) {
+          blocked = enemy;
+          blockedDistance = gap;
+        }
+        continue;
+      }
       if (gap >= nearest) continue;
       target = enemy;
       nearest = gap;
     }
     if (!target && includeOre) {
       for (const vein of this.veins) {
-        if (vein.dead) continue;
+        if (vein.dead || coverHit(this.layout.cover, source, vein, 2)) continue;
         const gap = distance(source, vein);
         if (gap >= nearest) continue;
         target = vein;
         nearest = gap;
       }
     }
-    return target;
+    return target ?? (includeOre ? blocked : null);
   }
 
   shot(x, y, angle, damage, { speed, size, pierce = 0, color, kind, life = 1.3 }) {
@@ -396,7 +417,11 @@ export class World {
   fireWeapon() {
     const p = this.player, w = this.weapon, rank = this.build.ranks;
     const angle = p.angle;
-    const x = p.x + Math.cos(angle) * 22, y = p.y + Math.sin(angle) * 22 - 2;
+    const origin = { x: p.x, y: p.y - 2 };
+    const muzzle = { x: origin.x + Math.cos(angle) * 22, y: origin.y + Math.sin(angle) * 22 };
+    const wall = coverHit(this.layout.cover, origin, muzzle, 2);
+    const clearance = wall ? Math.max(0, wall.time - .08) : 1;
+    const x = lerp(origin.x, muzzle.x, clearance), y = lerp(origin.y, muzzle.y, clearance);
     p.fire = this.stats.interval;
     p.recoil = this.weaponId === 'spindle' ? .56 : 1;
     this.volleys++;
@@ -449,6 +474,7 @@ export class World {
         this.sparks(shot.x, shot.y, shot.color, 2, 44, 2);
         continue;
       }
+      if (this.hitRock(shot)) continue;
       for (const enemy of this.enemies) {
         if (enemy.dead || enemy.spawn > 0 || shot.struck.has(enemy.id)
           || distance(shot, enemy) > shot.size + enemy.radius) continue;
@@ -480,6 +506,7 @@ export class World {
       shot.x += shot.vx * dt;
       shot.y += shot.vy * dt;
       if (shot.x < WALL - 6 || shot.y < WALL - 6 || shot.x > WIDTH - WALL + 6 || shot.y > HEIGHT - WALL + 6) shot.life = 0;
+      if (shot.life > 0 && this.hitRock(shot)) continue;
       if (shot.life > 0 && distance(shot, p) < PLAYER_RADIUS + shot.size - 2) {
         if (p.shield <= 0 || p.dashLeft > 0) {
           shot.life = 0;
@@ -490,6 +517,14 @@ export class World {
     }
     this.hostile = this.hostile.filter(shot => shot.life > 0);
     for (const vein of this.veins) vein.flash = Math.max(0, vein.flash - dt);
+  }
+
+  hitRock(shot) {
+    const impact = coverHit(this.layout.cover, { x: shot.px, y: shot.py }, shot, shot.size * .45);
+    if (!impact) return false;
+    this.sparks(lerp(shot.px, shot.x, impact.time), lerp(shot.py, shot.y, impact.time), '#dcaf78', 4, 75, 3);
+    shot.life = 0;
+    return true;
   }
 
   hitEnemy(enemy, amount) {
@@ -631,7 +666,7 @@ export class World {
     this.hazards.length = 0;
     this.score += 280 + this.depth * 65;
     this.heal(this.isBoss ? 12 : 6);
-    const title = this.depth === DEPTHS - 1 ? 'The cavern is quiet' : this.isBoss ? 'Guardian felled' : 'Chamber clear';
+    const title = this.depth === DEPTHS - 1 ? 'cavernQuiet' : this.isBoss ? 'guardianDown' : 'chamberClear';
     this.banner = { title, detail: '', life: 2.5, max: 2.5 };
     this.notify('clear');
   }
@@ -671,7 +706,7 @@ export class World {
           speed = 392 + 45 * this.zone;
         } else if (enemy.wind > 0) {
           enemy.wind -= dt;
-          enemy.lock = aim;
+          if (enemy.wind > .24) enemy.lock = aim;
           travel = aim + Math.PI;
           speed = 25;
           if (enemy.wind <= 0) {
@@ -680,16 +715,18 @@ export class World {
           }
         } else {
           enemy.cooldown -= dt;
-          if (gap < 270 && enemy.cooldown <= 0) {
+          if (gap < 270 && enemy.cooldown <= 0 && !coverHit(this.layout.cover, enemy, p)) {
             enemy.cooldown = 2.28;
             enemy.wind = .61;
+            enemy.lock = aim;
           }
         }
       } else if (enemy.kind === 'seer' || enemy.kind === 'bloom') {
         const orbit = Math.sin(enemy.age * .8 + enemy.phase) > 0 ? 1 : -1;
         const desired = enemy.kind === 'seer' ? 220 : 172;
         travel = aim + (gap < desired - 24 ? Math.PI * .86 : gap < desired + 34 ? Math.PI / 2 : .21) * orbit;
-        this.updateCaster(enemy, dt, aim);
+        if (coverHit(this.layout.cover, enemy, p, 2) && enemy.wind <= 0) travel = aim;
+        else this.updateCaster(enemy, dt, aim);
       } else {
         travel += Math.sin(enemy.age * (enemy.kind === 'mite' ? 7.5 : 2.9) + enemy.phase) * .26;
         if (enemy.kind === 'skitter') speed *= 1 + Math.sin(enemy.age * 6 + enemy.phase) * .13;
@@ -706,11 +743,19 @@ export class World {
           pushY += (enemy.y - other.y) / separation * push;
         }
       }
-      const margin = WALL + enemy.radius;
-      enemy.x = clamp(enemy.x + (Math.cos(travel) * speed + pushX) * dt, margin, WIDTH - margin);
-      enemy.y = clamp(enemy.y + (Math.sin(travel) * speed + pushY) * dt, margin, HEIGHT - margin);
+      const forward = { x: enemy.x + Math.cos(travel) * 91, y: enemy.y + Math.sin(travel) * 91 };
+      const destination = boss ? CENTER : p;
+      if (enemy.rush <= 0 && (coverHit(this.layout.cover, enemy, forward, enemy.radius) ||
+          coverHit(this.layout.cover, enemy, destination, enemy.radius))) {
+        if (!enemy.waypoint || enemy.replanAt < this.roomTime || distance(enemy, enemy.waypoint) < 5) {
+          enemy.waypoint = coverWaypoint(this.layout.cover, enemy, destination, enemy.radius);
+          enemy.replanAt = this.roomTime + .2;
+        }
+        travel = angleTo(enemy, enemy.waypoint);
+      } else enemy.waypoint = null;
+      moveActor(enemy, (Math.cos(travel) * speed + pushX) * dt, (Math.sin(travel) * speed + pushY) * dt, enemy.radius, this.layout.cover);
       if (distance(enemy, p) < enemy.radius + PLAYER_RADIUS - 4) {
-        const source = boss ? this.biome.boss : enemy.kind + ' contact';
+        const source = boss ? 'boss' : enemy.kind;
         this.hurt(boss ? 26 : ENEMIES[enemy.kind].damage, source);
         if (this.mode === 'result') break;
       }
@@ -723,7 +768,7 @@ export class World {
     this.hostile.push({
       x, y, px: x, py: y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
       size: options.size ?? 7, damage: options.damage ?? 12, color: options.color ?? '#ffab8d',
-      source: options.source ?? 'a stray shot', life: 5.5
+      source: options.source ?? 'shot', life: 5.5
     });
   }
 
@@ -733,13 +778,13 @@ export class World {
       if (enemy.wind <= 0) {
         if (enemy.kind === 'seer') {
           const shots = this.zone > 0 ? [-.105, .105] : [0];
-          for (const offset of shots) this.hostileShot(enemy.x, enemy.y, aim + offset, 234 + this.zone * 21,
-            { source: 'a Seer bolt', color: '#f9a7d7' });
+          for (const offset of shots) this.hostileShot(enemy.x, enemy.y, enemy.lock + offset, 234 + this.zone * 21,
+            { source: 'seerShot', color: '#f9a7d7' });
         } else {
           const rays = 5 + this.zone;
           for (let i = 0; i < rays; i++) {
             this.hostileShot(enemy.x, enemy.y, aim + i * TAU / rays, 160 + this.zone * 16,
-              { source: 'a Bloom spore', color: '#ffb588', size: 6 });
+              { source: 'bloomShot', color: '#ffb588', size: 6 });
           }
         }
         this.sparks(enemy.x, enemy.y, '#ffbc9d', 4, 80);
@@ -748,7 +793,8 @@ export class World {
     }
     enemy.cooldown -= dt;
     if (enemy.cooldown > 0) return;
-    enemy.wind = enemy.kind === 'seer' ? .53 : .61;
+    enemy.wind = enemy.kind === 'seer' ? .58 : .61;
+    enemy.lock = aim;
     enemy.cooldown = enemy.kind === 'seer' ? 1.85 + this.random() * .7 : 2.15;
   }
 
@@ -762,7 +808,7 @@ export class World {
       enemy.cooldown = .8;
       this.blast(enemy.x, enemy.y, 190, this.biome.glow);
       this.sparks(enemy.x, enemy.y, this.biome.glow, 30, 175, 6);
-      this.banner = { title: 'Guardian enraged', detail: '', life: 1.5, max: 1.5, kind: 'boss' };
+      this.banner = { title: 'guardianRage', detail: '', life: 1.5, max: 1.5, kind: 'boss' };
       this.notify('enrage');
     }
     if (enemy.wind > 0) {
@@ -781,7 +827,7 @@ export class World {
 
   bossAttack(enemy, phase) {
     const { x, y, lock, attack } = enemy;
-    const options = { size: 7, damage: 16 + this.zone * 2, source: this.biome.boss, color: '#ffad93' };
+    const options = { size: 7, damage: 16 + this.zone * 2, source: 'boss', color: '#ffad93' };
     const speed = 171 + this.zone * 22 + (phase - 1) * 27;
     if (attack === 'ring' || attack === 'spiral') {
       const rays = 12 + this.zone * 2 + phase * 2;
@@ -836,7 +882,7 @@ export class World {
         clamp(p.x + Math.cos(angle) * step, WALL + 25, WIDTH - WALL - 25),
         clamp(p.y + Math.sin(angle) * step, WALL + 25, HEIGHT - WALL - 25),
         32 + 7 * this.zone, .85 + i * .1,
-        { damage: 10 + this.zone * 2, source: this.zone === 1 ? 'a glass vent' : 'a cinder vent' }
+        { damage: 10 + this.zone * 2, source: this.zone === 1 ? 'glassVent' : 'emberVent' }
       );
     }
     this.nextVent = this.roomTime + (this.zone === 1 ? 7.2 : 5.7);

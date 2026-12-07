@@ -1,179 +1,214 @@
-import { WEAPONS, RELICS, SCHOOLS, LINKS, ROUTES, FORGE, BIOMES } from './catalog.js';
+import { WEAPONS, RELICS, SCHOOLS, LINKS, ROUTES, FORGE, BIOMES, circuit, suggestSocket } from './catalog.js';
+import { t, catalogText, biomeText, getLanguage, defeatText } from './locale.js';
 import { icon } from './scene.js';
 
-const num = new Intl.NumberFormat('en');
-export const points = value => num.format(value);
+const numberFormats = { en: new Intl.NumberFormat('en'), ko: new Intl.NumberFormat('ko') };
+export const points = value => numberFormats[getLanguage()].format(value);
 export const clock = seconds => String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
-export const buttonIcon = (id, label) => icon(id) + '<span>' + label + '</span>';
+const buttonIcon = (id, label) => icon(id) + '<span>' + label + '</span>';
 const roman = ['I', 'II', 'III'];
+const relic = id => catalogText('relic', id, RELICS[id]);
+const school = id => catalogText('school', id, SCHOOLS[id]);
+export const weapon = id => catalogText('weapon', id, WEAPONS[id]);
 
 function heading(eyebrow, title, description = '', closable = false) {
   return '<header class="panel-heading">' +
     (eyebrow ? '<div class="eyebrow">' + eyebrow + '</div>' : '') +
     '<h2 id="panel-title">' + title + '</h2>' +
     (description ? '<p>' + description + '</p>' : '') +
-    (closable ? '<button class="icon-button panel-close" data-action="close" aria-label="Close">' + icon('cross') + '</button>' : '') +
+    (closable ? '<button class="icon-button panel-close" data-action="close" aria-label="' + t('close') + '">' + icon('cross') + '</button>' : '') +
     '</header>';
 }
 
-function weaponCard([id, weapon], current) {
-  const stats = id === 'spindle' ? ['Fast', 'Focused'] : id === 'flarebell' ? ['Mid-range', 'Spread'] : ['Heavy', 'Piercing'];
-  return '<button class="option-card weapon-card" style="--item:' + weapon.color + '" data-action="weapon" data-id="' + id +
-    '" aria-pressed="' + (current === id) + '"><span class="option-glyph">' + icon(weapon.glyph) + '</span>' +
-    '<span class="option-detail"><span class="option-meta">' + weapon.type + '</span>' +
-    '<strong>' + weapon.name + '</strong><span class="option-description">' + weapon.description + '</span></span>' +
-    '<span class="option-traits">' + stats.map(stat => '<span>' + stat + '</span>').join('') + '</span></button>';
+function weaponCard(id, current) {
+  const item = weapon(id);
+  return '<button class="option-card weapon-card" style="--item:' + item.color + '" data-action="weapon" data-id="' + id +
+    '" aria-pressed="' + (current === id) + '"><span class="option-glyph">' + icon(item.glyph) + '</span>' +
+    '<span class="option-detail"><span class="option-meta">' + item.type + '</span>' +
+    '<strong>' + item.name + '</strong><span class="option-description">' + item.description + '</span></span></button>';
 }
 
 export function loadoutPanel(config) {
-  const { daily, seed, weapon, record } = config;
-  return heading(daily ? 'Daily dive' : 'New descent', 'Choose your rig',
-    daily ? 'One shared seed. The chambers and route choices reset each day at 00:00 UTC.' : '', true) +
-    '<div class="option-grid loadout-grid">' + Object.entries(WEAPONS).map(entry => weaponCard(entry, weapon)).join('') + '</div>' +
+  const { daily, seed, weapon: current, record } = config;
+  return heading(daily ? t('daily') : '', t('chooseRig'), daily ? t('dailyRules') : '', true) +
+    '<div class="option-grid loadout-grid">' + Object.keys(WEAPONS).map(id => weaponCard(id, current)).join('') + '</div>' +
     '<div class="panel-actions loadout-actions">' +
-    '<label class="seed-input"><span>Run seed</span><input id="run-seed" aria-describedby="seed-error" type="text" value="' + seed +
-    '" placeholder="Random" maxlength="12" spellcheck="false" autocomplete="off"' + (daily ? ' readonly' : '') + '></label>' +
-    (record ? '<span class="daily-record">Daily best <b>' + points(record.score) + '</b></span>' : '') +
-    '<button class="button primary" data-action="start">' + buttonIcon('play', 'Enter the Mosswell') + '<kbd>↵</kbd></button></div>' +
-    '<p class="seed-error" id="seed-error" role="status" hidden>Use 4–12 letters or numbers.</p>';
+    '<label class="seed-input"><span>' + t('seed') + '</span><input id="run-seed" aria-describedby="seed-error" type="text" value="' + seed +
+    '" placeholder="' + t('seedRandom') + '" maxlength="12" spellcheck="false" autocomplete="off"' + (daily ? ' readonly' : '') + '></label>' +
+    (record ? '<span class="daily-record">' + t('dailyBest') + ' <b>' + points(record.score) + '</b></span>' : '') +
+    '<button class="button primary" data-action="start">' + buttonIcon('play', t('enter')) + '<kbd>↵</kbd></button></div>' +
+    '<p class="seed-error" id="seed-error" role="status" hidden>' + t('seedError') + '</p>';
 }
 
 export function relicBoard(world, boardSelection = -1, replacement = false) {
-  const lines = world.build.edges.map(({ from, to, school }) => {
+  const lines = world.build.edges.map(({ from, to, school: group }) => {
     const vertical = to - from === 3;
-    return '<i style="--link:' + SCHOOLS[school].color + ';--column:' + (from % 3) + ';--row:' + Math.floor(from / 3) +
+    return '<i style="--link:' + SCHOOLS[group].color + ';--column:' + (from % 3) + ';--row:' + Math.floor(from / 3) +
       '" class="socket-link ' + (vertical ? 'vertical' : 'horizontal') + '"></i>';
   }).join('');
   const cells = world.relics.map((slot, index) => {
-    const item = slot ? RELICS[slot.id] : null;
-    const color = item ? SCHOOLS[item.school].color : '#56726a';
-    const title = item ? item.name + ' · Rank ' + slot.rank + '. ' + item.description : 'Empty socket ' + (index + 1);
+    const item = slot ? relic(slot.id) : null;
+    const color = item ? SCHOOLS[item.school].color : '#505966';
+    const title = item ? item.name + ' · ' + t('rank', { rank: slot.rank }) + '. ' + item.description : t('emptySocket', { slot: index + 1 });
     return '<button class="socket ' + (item ? 'occupied' : 'empty') + (boardSelection === index ? ' selected' : '') +
       '" style="--item:' + color + '" data-action="socket" data-index="' + index + '" title="' + title +
-      '" aria-label="' + (replacement ? 'Replace ' : '') + title + '">' +
+      '" aria-label="' + (replacement ? t('circuitReplacement', { name: title }) : title) + '">' +
       (item ? icon(item.glyph) + '<small>' + roman[slot.rank - 1] + '</small>' : '<span aria-hidden="true">·</span>') + '</button>';
   }).join('');
   const totals = Object.entries(world.build.counts).filter(([, n]) => n).map(([id, n]) =>
-    '<span style="color:' + SCHOOLS[id].color + '">' + SCHOOLS[id].name + ' ×' + n + '</span>').join('');
-  const effects = [...world.build.active].map(name => '<span class="fusion">' + icon('fork') + name + '</span>').join('');
+    '<span style="color:' + SCHOOLS[id].color + '">' + school(id).name + ' ×' + n + '</span>').join('');
+  const effects = [...world.build.active].map(id => '<span class="fusion">' + icon('fork') + catalogText('fusion', id, { name: id }).name + '</span>').join('');
   const selected = world.relics[boardSelection];
   return '<div class="circuit"><div class="circuit-graphic"><div class="socket-grid">' + lines + cells + '</div></div>' +
-    '<div class="circuit-copy"><h3>Relic circuit</h3>' +
-    (replacement ? '<p>Choose a socket to replace.</p>' : selected ?
-      '<p><b>' + RELICS[selected.id].name + '</b> · ' + RELICS[selected.id].description + '</p>' :
-      '<p>Choose two sockets to move or swap relics.</p>') +
+    '<div class="circuit-copy"><h3>' + t('circuit') + '</h3>' +
+    (replacement ? '<p>' + t('circuitChooseReplace') + '</p>' : selected ?
+      '<p><b>' + relic(selected.id).name + '</b> · ' + relic(selected.id).description + '</p>' :
+      '<p>' + t('circuitMove') + '</p>') +
     (totals || effects ? '<div class="circuit-totals">' + totals + effects + '</div>' : '') + '</div></div>';
 }
 
+function placementPreview(world, id) {
+  const index = suggestSocket(world.relics, id);
+  if (index === -1 || world.build.ranks[id]) return { index: -1, label: '' };
+  const group = RELICS[id].school;
+  const projected = [...world.relics];
+  projected[index] = { id, rank: 1 };
+  const next = circuit(projected);
+  const newFusion = [...next.active].find(name => !world.build.active.has(name));
+  const count = next.counts[group] - world.build.counts[group];
+  if (!newFusion && !count) return { index, label: '' };
+  const effect = newFusion ? catalogText('fusion', newFusion, { name: newFusion }).name : school(group).name + ' +' + count;
+  return { index, label: t('circuitPreview', { slot: index + 1, effect }) };
+}
+
 export function draftPanel(world, replacement) {
-  const current = replacement ? RELICS[replacement] : null;
+  const current = replacement ? relic(replacement) : null;
   const choices = world.offers.map((id, index) => {
-    const item = RELICS[id], school = SCHOOLS[item.school];
+    const item = relic(id), family = school(item.school);
     const rank = (world.build.ranks[id] ?? 0) + 1;
     const chosen = id === replacement;
-    return '<button class="option-card relic-card' + (chosen ? ' chosen' : '') + '" style="--item:' + school.color +
-      '" data-action="relic" data-id="' + id + '"' + (current && !chosen ? ' disabled' : '') + '>' +
+    const preview = placementPreview(world, id);
+    return '<button class="option-card relic-card' + (chosen ? ' chosen' : '') + '" style="--item:' + family.color +
+      '" data-action="relic" data-id="' + id + '" data-preview-slot="' + preview.index + '"' + (current && !chosen ? ' disabled' : '') + '>' +
       '<span class="option-glyph">' + icon(item.glyph) + '</span><kbd>' + (index + 1) + '</kbd>' +
-      '<span class="option-detail"><span class="option-meta">' + school.name + ' · ' + (rank === 1 ? 'New relic' : 'Rank ' + roman[rank - 1]) + '</span>' +
-      '<strong>' + item.name + '</strong><span class="option-description">' + item.description + '</span></span></button>';
+      '<span class="option-detail"><span class="option-meta">' + family.name + ' · ' + (rank === 1 ? t('newRelic') : t('rank', { rank })) + '</span>' +
+      '<strong>' + item.name + '</strong><span class="option-description">' + item.description + '</span></span>' +
+      (preview.label ? '<span class="placement-preview">' + preview.label + '</span>' : '') + '</button>';
   }).join('');
-  return heading(world.returnFromDraft === 'camp' ? 'Forge' : 'Charge level ' + world.level,
-    current ? 'Place ' + current.name : 'Take a relic',
-    current ? 'Your circuit is full. Replace an installed relic or go back to the draft.' : 'Matching relics link when their sides touch.') +
+  return heading(world.returnFromDraft === 'camp' ? t('forge') : t('chargeLevel', { level: world.level }),
+    current ? t('placeRelic', { name: current.name }) : t('takeRelic'), current ? t('circuitFull') : t('circuitTight')) +
     '<div class="option-grid">' + choices + '</div>' +
     '<div class="panel-bottom">' + relicBoard(world, -1, Boolean(current)) +
-    (current ? '<button class="button ghost small" data-action="cancel-replace">Back to draft</button>' : '') + '</div>';
+    (current ? '<button class="button ghost small" data-action="cancel-replace">' + t('returnDraft') + '</button>' : '') + '</div>';
 }
 
 export function campPanel(world, boardSelection) {
-  const zone = BIOMES[Math.floor((world.depth + 1) / 2)];
+  const zone = biomeText(Math.floor((world.depth + 1) / 2));
   const next = zone.rooms[(world.depth + 1) % 2];
   const routeChoices = world.routes.map((id, index) => {
-    const route = ROUTES[id];
+    const route = catalogText('route', id, ROUTES[id]);
     const color = id === 'grove' ? '#ade5ad' : id === 'vein' ? '#ffbd8f' : '#c8b6f4';
     return '<button class="route-card" style="--item:' + color + '" data-action="route" data-id="' + id + '">' +
       '<span class="option-glyph">' + icon(route.glyph) + '</span><span><strong>' + route.name + '</strong>' +
       '<small>' + route.description + '</small></span><kbd>' + (index + 1) + '</kbd></button>';
   }).join('');
-  const forgeOptions = Object.entries(FORGE).map(([id, item]) => {
+  const forgeOptions = Object.entries(FORGE).map(([id, entry]) => {
+    const item = catalogText('forge', id, entry);
     const bought = world.bought.has(id);
     const disabled = bought || world.ore < item.price || (id === 'repair' && world.player.hp === world.player.maxHp);
     return '<button class="forge-option" data-action="forge" data-id="' + id + '"' + (disabled ? ' disabled' : '') + '>' +
       '<span class="forge-name">' + icon(item.glyph) + '<span><strong>' + item.name + '</strong><small>' + item.description + '</small></span></span>' +
       '<span class="forge-price">' + (bought ? icon('check') : icon('prism') + item.price) + '</span></button>';
   }).join('');
-  return heading('Chamber ' + (world.depth + 1) + ' cleared', 'The way down', 'Next chamber · ' + next) +
-    '<div class="camp-columns"><section><h3>Choose a route</h3><div class="routes">' + routeChoices + '</div></section>' +
-    '<section><div class="forge-heading"><h3>Forge</h3><span>' + icon('prism') + world.ore + ' ore</span></div>' +
+  return heading(t('chamberCleared', { depth: world.depth + 1 }), t('wayDown'), t('nextChamber', { name: next })) +
+    '<div class="camp-columns"><section><h3>' + t('chooseRoute') + '</h3><div class="routes">' + routeChoices + '</div></section>' +
+    '<section><div class="forge-heading"><h3>' + t('forge') + '</h3><span>' + icon('prism') + t('oreCount', { ore: world.ore }) + '</span></div>' +
     '<div class="forge-options">' + forgeOptions + '</div></section></div>' +
     '<div class="panel-bottom">' + relicBoard(world, boardSelection) + '</div>';
 }
 
 export function pausePanel(world, boardSelection) {
-  return heading('Chamber ' + (world.depth + 1) + ' / 6', 'Descent paused', world.roomName) +
+  return heading(t('depth', { depth: world.depth + 1 }), t('paused'), biomeText(world.zone).rooms[world.depth % 2]) +
     '<div class="panel-bottom pause-board">' + relicBoard(world, boardSelection) + '</div>' +
-    '<div class="pause-actions"><button class="button primary" data-action="resume">' + buttonIcon('play', 'Resume descent') + '</button>' +
-    '<button class="button ghost" data-action="controls">Controls</button><button class="button text-button" data-action="quit">End run</button></div>';
+    '<div class="pause-actions"><button class="button primary" data-action="resume">' + buttonIcon('play', t('resume')) + '</button>' +
+    '<button class="button ghost" data-action="settings">' + t('settings') + '</button>' +
+    '<button class="button ghost" data-action="controls">' + t('controls') + '</button>' +
+    '<button class="button text-button" data-action="quit">' + t('endRun') + '</button></div>';
 }
 
 export function quitPanel() {
-  return heading('', 'End this descent?', 'The current run will be discarded.') +
-    '<div class="panel-actions"><button class="button ghost" data-action="back-pause">Back</button>' +
-    '<button class="button danger" data-action="menu">End run</button></div>';
+  return heading('', t('confirmEnd'), t('discardRun')) +
+    '<div class="panel-actions"><button class="button ghost" data-action="back-pause">' + t('back') + '</button>' +
+    '<button class="button danger" data-action="menu">' + t('endRun') + '</button></div>';
 }
 
 export function resultPanel(world, record) {
-  const cause = world.deadBy ? 'Hull lost to ' + world.deadBy + '.' : '';
-  const data = [['Score', points(world.score)], ['Chambers', (world.depth + (world.won ? 1 : 0)) + ' / 6'],
-    ['Creatures', points(world.kills)], ['Time', clock(world.elapsed)]];
+  const detail = world.won ? t('victory') : world.deadBy ? defeatText(world.deadBy, world.zone) : '';
+  const data = [[t('score'), points(world.score)], [t('chambers'), (world.depth + (world.won ? 1 : 0)) + ' / 6'],
+    [t('creatures'), points(world.kills)], [t('time'), clock(world.elapsed)]];
   const stats = data.map(([label, value]) => '<div><span>' + label + '</span><strong>' + value + '</strong></div>').join('');
   const relics = world.relics.filter(Boolean).map(slot => {
-    const relic = RELICS[slot.id], school = SCHOOLS[relic.school];
-    return '<span style="--item:' + school.color + '" title="' + relic.description + '">' + icon(relic.glyph) + relic.name + ' ' + roman[slot.rank - 1] + '</span>';
+    const item = relic(slot.id), family = school(item.school);
+    return '<span style="--item:' + family.color + '" title="' + item.description + '">' + icon(item.glyph) + item.name + ' ' + roman[slot.rank - 1] + '</span>';
   }).join('');
-  return heading(record ? 'Personal best' : world.daily ? 'Daily dive' : world.won ? 'Descent complete' : 'Run ended',
-    world.won ? 'Heart of the deep' : 'The cavern holds', world.won ? 'All three guardians fell. You made it through ' + BIOMES[2].name + '.' : cause) +
+  return heading(t(record ? 'personalBest' : world.daily ? 'daily' : world.won ? 'complete' : 'runEnded'), t(world.won ? 'won' : 'lost'), detail) +
     '<div class="result-stats">' + stats + '</div>' +
-    (relics ? '<div class="result-loadout"><h3>' + world.weapon.name + ' build</h3><div>' + relics + '</div></div>' : '') +
-    '<div class="result-seed"><span>Seed <b>' + world.seed + '</b></span><button class="text-button" data-action="copy">Copy seed link</button></div>' +
-    '<div class="panel-actions result-actions"><button class="button ghost" data-action="menu">Title screen</button>' +
-    '<button class="button ghost" data-action="replay">Replay seed</button>' +
-    '<button class="button primary" data-action="loadout">' + buttonIcon('play', 'New descent') + '</button></div>';
+    (relics ? '<div class="result-loadout"><h3>' + t('weaponBuild', { weapon: weapon(world.weaponId).name }) + '</h3><div>' + relics + '</div></div>' : '') +
+    '<div class="result-seed"><span>' + t('seedShort') + ' <b>' + world.seed + '</b></span><button class="text-button" data-action="copy">' +
+    t('copySeed') + '</button></div>' +
+    '<div class="panel-actions result-actions"><button class="button ghost" data-action="menu">' + t('titleScreen') + '</button>' +
+    '<button class="button ghost" data-action="replay">' + t('replay') + '</button>' +
+    '<button class="button primary" data-action="loadout">' + buttonIcon('play', t('newRun')) + '</button></div>';
 }
 
 function controlRows(rows) {
-  return rows.map(([name, keys]) => '<div class="control-row"><strong>' + name + '</strong><div>' +
-    keys.map(value => '<kbd>' + value + '</kbd>').join('') + '</div></div>').join('');
+  return rows.map(([name, keys]) => '<div class="control-row"><strong>' + t(name) + '</strong><div>' +
+    keys.map(value => '<kbd>' + t(value) + '</kbd>').join('') + '</div></div>').join('');
 }
 
-export function controlsPanel(audio, reduced) {
-  return heading('', 'Controls', '', true) +
-    '<div class="control-columns"><section><h3>Mouse &amp; keyboard</h3>' + controlRows([
-      ['Move', ['W', 'A', 'S', 'D', 'or', '↑ ↓ ← →']],
-      ['Aim & fire', ['Mouse', 'Hold click']],
-      ['Dash', ['Shift', 'or', 'Space']],
-      ['Auto-fire', ['F']], ['Take the lift', ['E']], ['Pause', ['Esc']]
-    ]) + '</section><section><h3>Touch</h3>' + controlRows([
-      ['Move', ['Left stick']], ['Aim & fire', ['Automatic']], ['Dash', ['Right button']], ['Pause', ['Top bar']]
-    ]) + '<p>Dash through hostile shots. Shoot crystal veins for ore and spend it at the forge.</p></section></div>' +
-    '<div class="settings-row"><button class="setting" data-action="sound" aria-pressed="' + audio + '">Audio <span>' + (audio ? 'On' : 'Off') +
-    '</span></button><button class="setting" data-action="effects" aria-pressed="' + reduced + '">Reduced effects <span>' +
-    (reduced ? 'On' : 'Off') + '</span></button></div>';
+export function settingsPanel(audio, reduced) {
+  const options = [['en', 'English'], ['ko', '한국어']];
+  return heading('', t('settings'), '', true) +
+    '<section class="language-setting"><h3>' + t('language') + '</h3><div>' + options.map(([code, name]) =>
+      '<button class="language-option" lang="' + code + '" data-action="language" data-id="' + code + '" aria-pressed="' +
+      (getLanguage() === code) + '">' + name + (getLanguage() === code ? icon('check') : '') + '</button>').join('') + '</div></section>' +
+    '<div class="settings-row"><button class="setting" data-action="sound" aria-pressed="' + audio + '">' + t('audio') + ' <span>' + t(audio ? 'on' : 'off') +
+    '</span></button><button class="setting" data-action="effects" aria-pressed="' + reduced + '">' + t('reduced') + ' <span>' +
+    t(reduced ? 'on' : 'off') + '</span></button></div>';
+}
+
+export function controlsPanel() {
+  return heading('', t('controls'), '', true) +
+    '<div class="control-columns"><section><h3>' + t('keyboard') + '</h3>' + controlRows([
+      ['move', ['W', 'A', 'S', 'D', 'or', '↑ ↓ ← →']],
+      ['aimFire', ['mouse', 'holdClick']],
+      ['dash', ['Shift', 'or', 'Space']],
+      ['autoFire', ['F']], ['takeLift', ['E']], ['pause', ['Esc']]
+    ]) + '</section><section><h3>' + t('touch') + '</h3>' + controlRows([
+      ['move', ['stick']], ['aimFire', ['automatic']], ['dash', ['rightButton']], ['pause', ['topBar']]
+    ]) + '<p>' + t('controlTip') + '</p></section></div>';
 }
 
 export function guidePanel(tab) {
-  const field = '<div class="guide-zones">' + BIOMES.map((biome, index) =>
-    '<article style="--item:' + biome.accent + '"><div class="zone-mark">' + icon(['leaf', 'prism', 'flame'][index]) +
-    '</div><div><h3>' + biome.name + '</h3><p>' + biome.rooms.join(' · ') + '</p><span>Guardian · ' + biome.boss + '</span></div></article>').join('') +
-    '</div><ul class="field-notes"><li>Move toward the mint charge drops to level up. After combat, drops drift to you.</li>' +
-    '<li>Amber ore pays for repairs, permanent weapon tuning within the run, or a fresh relic draft.</li>' +
-    '<li>Each lift lets you pick a route for the next chamber. Pick according to your hull, ore, and build.</li></ul>';
-  const relics = '<div class="guide-schools">' + Object.entries(SCHOOLS).map(([id, school]) =>
-    '<section style="--item:' + school.color + '"><h3>' + icon(school.glyph) + school.name + '</h3><p>' + school.bonus + '</p>' +
-    Object.values(RELICS).filter(item => item.school === id).map(item => '<article><strong>' + item.name + '</strong><span>' + item.description + '</span></article>').join('') +
-    '</section>').join('') + '</div><div class="guide-links"><h3>Special links</h3>' +
-    LINKS.map(link => '<p><strong>' + link.name + '</strong> · ' + link.pair.map(id => RELICS[id].name).join(' + ') + '. ' + link.description + '</p>').join('') + '</div>';
-  return heading('', 'Field guide', '', true) +
-    '<nav class="panel-tabs" aria-label="Field guide sections"><button data-action="guide-tab" data-id="field" aria-pressed="' + (tab === 'field') + '">Chambers</button>' +
-    '<button data-action="guide-tab" data-id="relics" aria-pressed="' + (tab === 'relics') + '">Relics</button></nav>' + (tab === 'field' ? field : relics);
+  const field = '<div class="guide-zones">' + BIOMES.map((biome, index) => {
+    const area = biomeText(index);
+    return '<article style="--item:' + biome.accent + '"><div class="zone-mark">' + icon(['leaf', 'prism', 'flame'][index]) +
+      '</div><div><h3>' + area.name + '</h3><p>' + area.rooms.join(' · ') + '</p><span>' + t('guardian') + ' · ' + area.boss + '</span></div></article>';
+  }).join('') + '</div><ul class="field-notes">' + ['fieldCharge', 'fieldOre', 'fieldCover', 'fieldRoute'].map(key => '<li>' + t(key) + '</li>').join('') + '</ul>';
+  const relics = '<div class="guide-schools">' + Object.keys(SCHOOLS).map(id => {
+    const family = school(id);
+    return '<section style="--item:' + family.color + '"><h3>' + icon(family.glyph) + family.name + '</h3><p>' + family.bonus + '</p>' +
+      Object.keys(RELICS).filter(key => RELICS[key].school === id).map(key => {
+        const item = relic(key);
+        return '<article><strong>' + item.name + '</strong><span>' + item.description + '</span></article>';
+      }).join('') + '</section>';
+  }).join('') + '</div><div class="guide-links"><h3>' + t('specialLinks') + '</h3>' +
+    LINKS.map(entry => {
+      const link = catalogText('fusion', entry.name, entry);
+      return '<p><strong>' + link.name + '</strong> · ' + entry.pair.map(id => relic(id).name).join(' + ') + '. ' + link.description + '</p>';
+    }).join('') + '</div>';
+  return heading('', t('guide'), '', true) +
+    '<nav class="panel-tabs" aria-label="' + t('guideSections') + '"><button data-action="guide-tab" data-id="field" aria-pressed="' + (tab === 'field') +
+    '">' + t('chambers') + '</button><button data-action="guide-tab" data-id="relics" aria-pressed="' + (tab === 'relics') + '">' +
+    t('relics') + '</button></nav>' + (tab === 'field' ? field : relics);
 }

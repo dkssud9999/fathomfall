@@ -1,4 +1,6 @@
 import { WIDTH, HEIGHT, TAU, rng, pick, clamp } from './catalog.js';
+import { DIVER, DIVER_PALETTE } from './vista.js';
+import { coverHit } from './rooms.js';
 
 const PIXELS = {
   spindle: ['.....b..','....bbb.','...bccb.','..bccb..','.bccb...','bbcb....','bbba....','.aa.....'],
@@ -27,16 +29,13 @@ const PIXELS = {
   cross: ['........','.cc..cc.','..cccc..','...cc...','...cc...','..cccc..','.cc..cc.','........'],
   down: ['........','...cc...','...cc...','...cc...','cc.cc.cc','.cccccc.','..cccc..','...cc...'],
   check: ['........','......cc','.....cc.','....cc..','.c.cc...','.ccc....','..c.....','........'],
+  gear: ['..c..c..','.cbccbc.','cbccccbc','.cc..cc.','.cc..cc.','cbccccbc','.cbccbc.','..c..c..'],
+  globe: ['..cccc..','.cc..cc.','c.c..c.c','cccccccc','cccccccc','c.c..c.c','.cc..cc.','..cccc..'],
   arrow: ['...c....','....cc..','.....cc.','.ccccccc','.ccccccc','.....cc.','....cc..','...c....']
 };
 
 const SPRITES = {
-  player: [
-    '........dddd........','.......dppppd.......','......dppPPppd......','......dpPPPPpd......','.....ddpPSSPpdd.....',
-    '.....dpffFFfpd......','.....dpffFFfpd......','......dffffdd.......','....ddmmbbbmdd......','...dmmMmbBbmMmd.....',
-    '...dmMmmBBBmmMd.....','....dmmbGGGbmd......','.....dmbGBGbmd......','.....dmbBBBmmd......','.....dmmmbmmmd......',
-    '......ddmbmdd.......','......dbdddbd.......','.....dbd...dbd......','.....dd.....dd......'
-  ],
+  player: DIVER,
   skitter: [
     '................','....d......d....','...dDd....dDd...','...dDd....dDd...','....dddddddd....','..ddmmmmmmmmdd..',
     '.dmmMMmmMMmmMmd.','.dmmMFFmmFFmMmd.','ddmmFFfmmfFFmmdd','dmdmMmmmmmmMdmmd','dmddmmmmmMmd.dmd',
@@ -66,7 +65,7 @@ const SPRITES = {
 };
 
 const PALETTES = {
-  player: { d: '#0b2020', p: '#8ba97a', P: '#d9e7ac', S: '#fff1c2', f: '#334f4a', F: '#6eafa1', m: '#568978', M: '#8cc6ad', b: '#304851', B: '#597a7a', G: '#ed9b69' },
+  player: DIVER_PALETTE,
   skitter: { d: '#242029', D: '#866851', m: '#a57954', M: '#d5ae77', f: '#df7f53', F: '#ffe5a1' },
   seer: { d: '#2c1836', p: '#805e9b', P: '#c391d6', m: '#58365e', f: '#542a64', F: '#f5a9d0', S: '#fff0cf' },
   ram: { d: '#302326', D: '#bd9170', p: '#985b62', P: '#d88a71', f: '#51283d', F: '#ffb96e', S: '#ffebb2', m: '#574139' },
@@ -185,7 +184,58 @@ function fungus(ctx, x, y, size, biome) {
   ctx.fillRect(x - size * .31, y - size * .57, 3, 2);
 }
 
-function environment(seed, biome, boss) {
+function layRails(ctx, points, biome) {
+  for (let i = 1; i < points.length; i++) {
+    const start = points[i - 1], end = points[i];
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    const sx = dy / length * 7, sy = -dx / length * 7;
+    line(ctx, start.x, start.y, end.x, end.y, biome.shadow, 23);
+    for (let t = .03; t < 1; t += 15 / length) {
+      const x = start.x + dx * t, y = start.y + dy * t;
+      line(ctx, x - 1.5 * sx, y - 1.5 * sy, x + 1.4 * sx, y + 1.4 * sy, '#665251', 3.5);
+    }
+    for (const side of [-1, 1]) {
+      line(ctx, start.x + sx * side, start.y + sy * side, end.x + sx * side, end.y + sy * side, '#8b705e', 2);
+    }
+  }
+}
+
+function caveCover(ctx, rock, biome, random) {
+  const { x, y, w, h } = rock;
+  const v = (a, b) => [x + w * a, y + h * b];
+  poly(ctx, '#10131bc4', [v(.04,.94), v(.83,.85), v(1.1,.98), v(.99,1.16), v(.38,1.17)]);
+  poly(ctx, biome.shadow, [v(0,.18), v(.11,.05), v(.65,0), v(.92,.08), v(1,.29), v(1,.85), v(.88,1), v(.22,1), v(0,.83)]);
+  poly(ctx, biome.stone, [v(0,.3), v(.13,.04), v(.62,0), v(.93,.1), v(1,.31), v(.87,.64), v(.75,.65), v(.64,.76), v(.2,.71), v(.08,.55)]);
+  poly(ctx, biome.trim, [v(.07,.18), v(.23,.02), v(.6,.02), v(.77,.065), v(.60,.13), v(.27,.14), v(.19,.28)]);
+  poly(ctx, biome.dark, [v(.79,.59), v(1,.31), v(.97,.86), v(.88,.98), v(.74,.96)]);
+  poly(ctx, biome.shadow, [v(.02,.48), v(.12,.51), v(.22,.7), v(.37,.7), v(.49,.88), v(.16,.87), v(.06,.77)]);
+  poly(ctx, biome.trim + '75', [v(.19,.4), v(.36,.28), v(.53,.31), v(.65,.52), v(.5,.59), v(.36,.51)]);
+  for (let i = 0; i < w / 7; i++) {
+    const px = x + 10 + random() * (w - 20), py = y + 7 + random() * (h * .67);
+    ctx.fillStyle = i % 3 ? biome.shadow + 'a5' : biome.trim + 'ad';
+    ctx.fillRect(px, py, 3 + random() * 10, 2);
+  }
+  if (biome.tone === 'glass') {
+    shard(ctx, x + w * .61, y + h * .46, 31, biome, .26);
+    shard(ctx, x + w * .47, y + h * .50, 22, biome, -.25);
+  } else if (biome.tone === 'ember') {
+    const rail = y + h * .58;
+    line(ctx, x + w * .15, rail, x + w * .86, rail + 2, '#956556', 5);
+    for (const part of [.22, .69, .81]) {
+      ctx.fillStyle = '#efb174';
+      ctx.fillRect(x + w * part, rail, 3, 2);
+    }
+  } else {
+    for (let i = 0; i < 6; i++) {
+      const j = i / 7, px = x + 9 + j * w;
+      tuft(ctx, px, y + h * .23 + Math.sin(j * Math.PI) * 9, 6 + random() * 7, biome);
+    }
+    fungus(ctx, x + w * .7, y + h * .47, 15, biome);
+  }
+}
+
+function environment(seed, biome, boss, layout) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH / 2;
   canvas.height = HEIGHT / 2;
@@ -196,9 +246,12 @@ function environment(seed, biome, boss) {
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
   for (let y = 0; y < HEIGHT; y += 16) {
     for (let x = 0; x < WIDTH; x += 16) {
-      ctx.fillStyle = pick(biome.floor, random);
-      ctx.fillRect(x, y, 16, 16);
+      const color = pick(biome.floor, random);
       const detail = random();
+      if (detail > .32) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y, 16, 16);
+      }
       if (detail > .44) {
         ctx.fillStyle = detail > .93 ? biome.trim + '4d' : biome.shadow + '64';
         ctx.fillRect(x + Math.floor(random() * 12 / 2) * 2, y + Math.floor(random() * 12 / 2) * 2, detail > .93 ? 2 : 4, 2);
@@ -216,6 +269,7 @@ function environment(seed, biome, boss) {
     poly(ctx, (i % 3 === 0 ? biome.edge : biome.shadow) + '3a',
       [[x - w, y], [x - w * .83, y - h], [x + w * .17, y - h * 1.45], [x + w, y - h * .18], [x + w * .66, y + h], [x - w * .54, y + h]]);
   }
+  layRails(ctx, layout.rails, biome);
   if (boss) {
     const midY = HEIGHT * .44;
     for (const radius of [112, 135, 174]) {
@@ -228,7 +282,7 @@ function environment(seed, biome, boss) {
     }
   }
 
-  for (let i = 0; i < 270; i++) {
+  for (let i = 0; i < 218; i++) {
     const x = 33 + random() * 934, y = 40 + random() * 493, size = 4 + random() * 8;
     if (i % 9 === 0) stone(ctx, x, y, size * 1.55, size * .67, biome);
     else if (biome.tone === 'moss' && i % 3 === 0) tuft(ctx, x, y, size, biome);
@@ -268,6 +322,7 @@ function environment(seed, biome, boss) {
     else tuft(ctx, x, y, size, biome);
   }
 
+  for (const rock of layout.cover) caveCover(ctx, rock, biome, random);
   const vignette = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, 120, WIDTH / 2, HEIGHT / 2, 560);
   vignette.addColorStop(0, '#01070a00');
   vignette.addColorStop(.73, '#01070a13');
@@ -300,7 +355,7 @@ export class Scene {
   }
 
   room(world) {
-    this.floor = environment(world.roomSeed, world.biome, world.isBoss);
+    this.floor = environment(world.roomSeed, world.biome, world.isBoss, world.layout);
     const random = rng(world.roomSeed + '/motes');
     this.motes = Array.from({ length: 55 }, () => ({
       x: 25 + random() * (WIDTH - 50), y: 25 + random() * (HEIGHT - 50),
@@ -324,6 +379,7 @@ export class Scene {
     ctx.drawImage(this.floor, 0, 0, WIDTH, HEIGHT);
     this.drawMotes(world);
     this.drawGroundEffects(world);
+    if (world.layout.cache) this.drawCache(world.layout.cache, world.elapsed);
     for (const vein of world.veins) this.drawVein(vein, world);
     for (const item of world.pickups) this.drawPickup(item, world.elapsed);
     const entities = [...world.enemies.filter(enemy => !enemy.dead), world.player].sort((a, b) => a.y - b.y);
@@ -371,6 +427,22 @@ export class Scene {
     ctx.fillStyle = '#f3fff2c0';
     const flicker = Math.floor(world.elapsed * 3 + seed * 15) % 3;
     if (!flicker) ctx.fillRect(x + 7, y - 25, 2, 2);
+  }
+
+  drawCache(cache, time) {
+    const ctx = this.ctx, { x, y, open } = cache;
+    shadow(ctx, x, y + 9, 19, 7);
+    if (!open) glow(ctx, x, y - 5, 32, '#f4b56f');
+    poly(ctx, '#3f2b36', [[x - 17, y - 2], [x + 16, y - 2], [x + 16, y + 10], [x - 17, y + 10]]);
+    poly(ctx, open ? '#5d484a' : '#bd7e50', [[x - 17, y - 2], [x - 11, y - 11], [x + 11, y - 11], [x + 16, y - 2]]);
+    ctx.fillStyle = open ? '#241e2c' : '#eab171';
+    ctx.fillRect(x - 12, y - 7, 23, 3);
+    ctx.fillStyle = '#86644e';
+    ctx.fillRect(x - 13, y - 1, 4, 12);
+    ctx.fillRect(x + 9, y - 1, 4, 12);
+    ctx.fillStyle = open ? '#69524a' : '#fbd69a';
+    ctx.fillRect(x - 3, y + 1, 6, 5);
+    if (!open && Math.floor(time * 3) % 3 !== 2) diamond(ctx, x, y - 22, 4, '#edbd7e');
   }
 
   drawPickup(item, time) {
@@ -429,7 +501,7 @@ export class Scene {
     ctx.save();
     ctx.translate(Math.round(p.x), Math.round(p.y - 3 + step));
     if (Math.cos(p.angle) < 0) ctx.scale(-1, 1);
-    ctx.drawImage(this.textures.player, -20, -22, 40, 38);
+    ctx.drawImage(this.textures.player, -16, -22, 32, 38);
     ctx.restore();
 
     ctx.save();
@@ -467,10 +539,18 @@ export class Scene {
     if (enemy.wind > 0) {
       circle(ctx, x, y, radius + 9, '#ffb483a8', 2);
       if (kind === 'ram') {
-        const aim = enemy.angle, len = 155;
+        const aim = enemy.lock, len = 155;
         poly(ctx, '#ffae6929', [[x, y], [x + Math.cos(aim - .16) * len, y + Math.sin(aim - .16) * len],
           [x + Math.cos(aim + .16) * len, y + Math.sin(aim + .16) * len]]);
         line(ctx, x, y, x + Math.cos(aim) * len, y + Math.sin(aim) * len, '#ffc491a5', 2);
+      } else if (kind === 'seer') {
+        const target = { x: x + Math.cos(enemy.lock) * 420, y: y + Math.sin(enemy.lock) * 420 };
+        const hit = coverHit(world.layout.cover, enemy, target);
+        const reach = hit?.time ?? 1;
+        ctx.save();
+        ctx.setLineDash([4, 8]);
+        line(ctx, x, y, x + (target.x - x) * reach, y + (target.y - y) * reach, '#f5a8c6ae', 2);
+        ctx.restore();
       }
     }
     if (enemy.burn > 0) glow(ctx, x, y, radius + 14, '#fb8f4c');
