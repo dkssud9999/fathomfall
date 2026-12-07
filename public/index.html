@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1515">
+  <meta name="description" content="Fathomfall is a fast arcade roguelike through a living cavern. Dash through volleys, mine ore, and link relics to find your way to the heart.">
+  <meta property="og:title" content="Fathomfall">
+  <meta property="og:description" content="An arcade descent into a living cavern. Play in your browser.">
+  <meta property="og:type" content="website">
+  <title>Fathomfall</title>
+  <link rel="icon" href="./art/mark.png" type="image/png">
+  <link rel="preload" as="font" href="./fonts/cinzel.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="./art/mosswell.webp">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <button class="brand" data-action="home" aria-label="Fathomfall home">
+        <span class="brand-mark" aria-hidden="true"><i></i><b></b></span>
+        <span>Fathomfall</span>
+      </button>
+      <nav aria-label="Game menu">
+        <button class="nav-button" data-action="controls"><span class="nav-icon" data-icon="dash"></span> <span>Controls</span></button>
+        <button class="nav-button" data-action="guide"><span class="nav-icon" data-icon="book"></span> <span>Field guide</span></button>
+        <span class="nav-rule" aria-hidden="true"></span>
+        <button id="sound-toggle" class="icon-button" data-action="sound" aria-label="Mute audio" aria-pressed="false"></button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="home">
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-shade"></div>
+      <div class="hero-inner">
+        <div class="hero-copy">
+          <div class="eyebrow hero-kicker"><span></span> Arcade roguelike</div>
+          <h1 id="title">Fathomfall</h1>
+          <p>Descend into a living cavern. Dash through volleys, harvest its crystals, and piece together a build that can reach the heart.</p>
+          <div class="hero-actions">
+            <button class="button primary hero-play" data-action="loadout"><span data-icon="play"></span> Start descent <kbd>↵</kbd></button>
+            <button class="button ghost daily-button" data-action="daily"><span data-icon="sun"></span> Daily dive</button>
+          </div>
+          <p class="hero-record" id="home-record" hidden></p>
+        </div>
+        <div class="hero-location" aria-label="Artwork depicting the Mosswell"><span></span><i></i>The Mosswell</div>
+      </div>
+    </section>
+    <section class="features" aria-label="How a descent works">
+      <div class="feature">
+        <span class="feature-icon mint" data-icon="dash"></span>
+        <div><h2>Fight on the move</h2><p>Dash through fire and pick a path deeper.</p></div>
+      </div>
+      <div class="feature">
+        <span class="feature-icon amber" data-icon="pick"></span>
+        <div><h2>Mine &amp; forge</h2><p>Break crystal veins to fund repairs and upgrades.</p></div>
+      </div>
+      <div class="feature">
+        <span class="feature-icon lilac" data-icon="fork"></span>
+        <div><h2>Link your relics</h2><p>Socket matching relics side by side for extra power.</p></div>
+      </div>
+    </section>
+    <footer class="site-footer"><span>Single-player browser game</span><span>Mouse &amp; keyboard <i></i> Touch</span></footer>
+  </main>
+
+  <main id="game-screen" hidden>
+    <div class="game-shell">
+      <div class="game-heading">
+        <div>
+          <div id="depth-label" class="eyebrow"></div>
+          <h1 id="room-title"></h1>
+        </div>
+        <div class="game-heading-right">
+          <span class="clock" id="run-clock">00:00</span>
+          <button class="icon-button" data-action="pause" aria-label="Pause" title="Pause (Esc)" data-icon="pause"></button>
+        </div>
+      </div>
+      <div class="hud">
+        <div class="meter-wrap hull-wrap"><div class="meter-label"><span>Hull</span><b id="hull-text"></b></div><div class="meter hull-meter" id="hull-meter"><div id="hull-fill"></div></div></div>
+        <div class="meter-wrap"><div class="meter-label"><span>Charge</span><b id="level-text">LV 01</b></div><div class="meter charge-meter" id="charge-meter"><div id="charge-fill"></div></div></div>
+        <div class="hud-item ore-indicator"><span data-icon="prism"></span><div><span>Ore</span><b id="ore-text">0</b></div></div>
+        <div class="hud-item dash-indicator"><span data-icon="dash"></span><div><span>Dash</span><b id="dash-text">Ready</b></div></div>
+      </div>
+      <div id="stage-frame" class="stage-frame">
+        <canvas id="arena" tabindex="0" aria-label="Combat arena. Use WASD to move, mouse to aim, click to fire. Space dashes."></canvas>
+        <div class="stage-border" aria-hidden="true"></div>
+        <div id="boss-hud" class="boss-hud" hidden><span id="boss-name"></span><div class="meter boss-meter"><div id="boss-fill"></div></div></div>
+        <div id="room-banner" class="room-banner" aria-hidden="true"><span id="banner-detail"></span><strong id="banner-title"></strong></div>
+        <div id="stage-hint" class="stage-hint"></div>
+        <div id="wave-flag" class="wave-flag"></div>
+        <button id="take-lift" class="button primary take-lift" data-action="lift" hidden><span data-icon="down"></span> Take the lift <kbd>E</kbd></button>
+      </div>
+      <div id="touch-deck" class="touch-deck" hidden>
+        <div id="stick" class="stick" role="group" aria-label="Movement joystick"><span></span><i></i></div>
+        <span id="touch-autofire">Auto-fire</span>
+        <button class="touch-dash" id="touch-dash" aria-label="Dash" data-icon="dash"></button>
+      </div>
+      <div class="game-deck">
+        <div class="game-weapon" id="weapon-name"></div>
+        <button class="deck-relics" data-action="pause" id="deck-relics" aria-label="Pause to inspect your relic circuit"></button>
+        <button class="auto-button" data-action="autofire" id="auto-toggle" aria-pressed="false"><kbd>F</kbd> Auto-fire <span></span></button>
+        <div class="score-display"><span>Score</span><b id="score-text"></b></div>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="panel" aria-labelledby="panel-title"><div id="panel-content"></div></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <noscript><div class="no-script">Enable JavaScript to play Fathomfall.</div></noscript>
+</body>
+</html>
