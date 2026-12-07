@@ -1,19 +1,20 @@
 # Fathomfall
 
-Fathomfall is a single-player browser shooting roguelike set in a bioluminescent cavern. Clear six chambers across three biomes, mine crystal veins, and assemble a relic circuit before facing the last guardian. Daily dives share a seed. Best scores and settings are saved in the current browser. The gear button opens language and audio settings.
+[Play on Vercel](https://fathomfall.vercel.app/) · [한국어로 플레이](https://fathomfall.vercel.app/?lang=ko)
 
-## Play
+A single-player arcade roguelike set in an abandoned mine. Crack marked seams, recover their fuses, and reach the lift under fire. Deeper routes ask you to activate relays or fight through crossing enemy crews. Three guardians block the way down.
 
 | Action | Desktop | Touch |
 | --- | --- | --- |
 | Move | WASD or arrow keys | Left stick |
-| Aim and fire | Mouse, hold left click | Automatic |
+| Aim and fire | Mouse, hold left click | Auto-fire, tap to aim |
 | Dash | Shift or Space | Right button |
 | Toggle auto-fire | F | Always on |
-| Take the lift | E or the lift button | Lift button |
 | Pause | Esc or P | Pause button |
 
-Pick a weapon at the start. Put rock cover between you and enemy fire, and look for supply caches along the old rail lines. Collect mint charge to draft relics and break crystal veins to get amber ore. Between chambers, spend ore at the forge and choose a route. Relics from the same school gain bonuses when their sides touch. Three specific pairs unlock stronger effects. Use the Field Guide to look them up.
+Break a vein to hurt nearby creatures and clear their shots. Charge from defeated enemies earns relic picks at the lift. Place relics side by side to form links, and choose one forge service at each stop. The Flarebell reloads when you dash. The Aftercoil rewards lining up targets. Select **Equipment** on the title screen to change weapon or enter a seed.
+
+Language, audio, reduced effects, and records save in the current browser. The new encounter and scoring rules have their own records. Shared seeds still open the equipment screen.
 
 ## Run locally
 
@@ -22,13 +23,17 @@ npm run dev
 npm test
 ```
 
-The local game opens at http://localhost:3000. Node.js 20 or later is required. The game is static, with no runtime dependencies. Vercel serves the `public` directory.
+Open http://localhost:3000 with Node.js 20 or later. The game is static and Vercel serves `public/`. The title and arena art are drawn with Canvas, and Web Audio generates the score and effects. Font licenses are in `public/fonts/licenses/`.
 
 ## Design references
 
-- Draft cards preview which circuit socket they will occupy and which links they can activate. That draws on the inventory placement and artifact interactions in [Sephiria](https://store.steampowered.com/app/2436940/).
-- Tracks, supply caches, ore pockets, and cover give chambers different landmarks and lines of movement. That draws on the mix of structures and resources in [Terraria’s Cavern layer](https://terraria.wiki.gg/wiki/Cavern).
-- Flanking attackers and ranged support enter in groups. A seer holds its firing line briefly before committing to the shot. The aim was to give enemies a role and make danger visible early, as discussed in [Nova Drift’s wave rework](https://blog.novadrift.io/wave-rework/).
-- The opening mine scene and arena sprites share a limited palette and sharp silhouettes, following the pixel art principles in [Derek Yu’s tutorial](https://www.derekyu.com/makegames/pixelart.html).
+- **Sephiria** informed the spatial relic circuit. Named pairs can link across schools, and a new relic lets the player pick its socket. [Sephiria](https://store.steampowered.com/app/2436940/)
+- **Terraria** informed how landmarks and ore change the path through a chamber. A vein can break a line of fire, so harvesting matters while the chamber is active. [Terraria's Cavern layer](https://terraria.wiki.gg/wiki/Cavern)
+- **Nova Drift** informed build-defining upgrades and warning patterns tied to specific attacks. The Flarebell rewards crossing fire, while the Aftercoil rewards keeping a lane open. [Nova Drift's wave rework](https://blog.novadrift.io/wave-rework/)
+- Directional weapon sprites, distinct pickup silhouettes, and attack-specific cues make outcomes easier to read during play. [Designing Game Feel](https://researcher.itu.dk/p/en/research-outputs/designing-game-feel-a-survey) · [How does Juicy Game Feedback Motivate?](https://nickballou.com/publication/2024-kao-et-al-juicy/)
 
-The artwork is drawn with Canvas and pixel sprites stored in the game source. Font licenses are in `public/fonts/licenses/`.
+## Browser playtests
+
+The comparison used local Chromium runs with keyboard and pointer events and read-only game telemetry. In the earlier `bb1f75b` build, the GROVE6 run opened twelve relic drafts during combat and ended with 83 unused ore. The new draft flow stays at the lifts. Side footage shows Flarebell breaking out of the Faultline, Aftercoil activating both relays, and the Switchyard crossfire.
+
+The Aftercoil run on MOSS23 fitted Prism Lens beside Forked Arc, cleared all six chambers, and recorded 14,035 points. The Flarebell run on GROVE6 caught six enemy rounds with its dashes and reached the last guardian. [Watch the gameplay](https://fathomfall.vercel.app/playtest.html)

@@ -10,6 +10,8 @@ const roman = ['I', 'II', 'III'];
 const relic = id => catalogText('relic', id, RELICS[id]);
 const school = id => catalogText('school', id, SCHOOLS[id]);
 export const weapon = id => catalogText('weapon', id, WEAPONS[id]);
+export const roomName = world => world.route ?
+  catalogText('route', world.routeId, world.route).name : biomeText(world.zone).rooms[world.depth % 2];
 
 function heading(eyebrow, title, description = '', closable = false) {
   return '<header class="panel-heading">' +
@@ -40,19 +42,22 @@ export function loadoutPanel(config) {
     '<p class="seed-error" id="seed-error" role="status" hidden>' + t('seedError') + '</p>';
 }
 
-export function relicBoard(world, boardSelection = -1, replacement = false) {
-  const lines = world.build.edges.map(({ from, to, school: group }) => {
+export function relicBoard(world, boardSelection = -1, pending = null) {
+  const full = world.relics.every(Boolean);
+  const suggested = pending ? suggestSocket(world.relics, pending) : -1;
+  const lines = world.build.edges.map(({ from, to, school: group, fusion }) => {
     const vertical = to - from === 3;
-    return '<i style="--link:' + SCHOOLS[group].color + ';--column:' + (from % 3) + ';--row:' + Math.floor(from / 3) +
-      '" class="socket-link ' + (vertical ? 'vertical' : 'horizontal') + '"></i>';
+    return '<i style="--link:' + (fusion ? '#ffcf87' : SCHOOLS[group].color) + ';--column:' + (from % 3) + ';--row:' + Math.floor(from / 3) +
+      '" class="socket-link ' + (vertical ? 'vertical' : 'horizontal') + (fusion ? ' fused' : '') + '"></i>';
   }).join('');
   const cells = world.relics.map((slot, index) => {
     const item = slot ? relic(slot.id) : null;
     const color = item ? SCHOOLS[item.school].color : '#505966';
     const title = item ? item.name + ' · ' + t('rank', { rank: slot.rank }) + '. ' + item.description : t('emptySocket', { slot: index + 1 });
+    const label = pending && item ? t('circuitReplacement', { name: title }) : title;
     return '<button class="socket ' + (item ? 'occupied' : 'empty') + (boardSelection === index ? ' selected' : '') +
-      '" style="--item:' + color + '" data-action="socket" data-index="' + index + '" title="' + title +
-      '" aria-label="' + (replacement ? t('circuitReplacement', { name: title }) : title) + '">' +
+      (suggested === index ? ' suggested' : '') + '" style="--item:' + color + '" data-action="socket" data-index="' + index +
+      '" title="' + label + '" aria-label="' + label + '"' + (pending && item && !full ? ' disabled' : '') + '>' +
       (item ? icon(item.glyph) + '<small>' + roman[slot.rank - 1] + '</small>' : '<span aria-hidden="true">·</span>') + '</button>';
   }).join('');
   const totals = Object.entries(world.build.counts).filter(([, n]) => n).map(([id, n]) =>
@@ -61,7 +66,7 @@ export function relicBoard(world, boardSelection = -1, replacement = false) {
   const selected = world.relics[boardSelection];
   return '<div class="circuit"><div class="circuit-graphic"><div class="socket-grid">' + lines + cells + '</div></div>' +
     '<div class="circuit-copy"><h3>' + t('circuit') + '</h3>' +
-    (replacement ? '<p>' + t('circuitChooseReplace') + '</p>' : selected ?
+    (pending ? '<p>' + t(full ? 'circuitChooseReplace' : 'fitSocket') + '</p>' : selected ?
       '<p><b>' + relic(selected.id).name + '</b> · ' + relic(selected.id).description + '</p>' :
       '<p>' + t('circuitMove') + '</p>') +
     (totals || effects ? '<div class="circuit-totals">' + totals + effects + '</div>' : '') + '</div></div>';
@@ -95,44 +100,50 @@ export function draftPanel(world, replacement) {
       '<strong>' + item.name + '</strong><span class="option-description">' + item.description + '</span></span>' +
       (preview.label ? '<span class="placement-preview">' + preview.label + '</span>' : '') + '</button>';
   }).join('');
-  return heading(world.returnFromDraft === 'camp' ? t('forge') : t('chargeLevel', { level: world.level }),
-    current ? t('placeRelic', { name: current.name }) : t('takeRelic'), current ? t('circuitFull') : t('circuitTight')) +
-    '<div class="option-grid">' + choices + '</div>' +
-    '<div class="panel-bottom">' + relicBoard(world, -1, Boolean(current)) +
-    (current ? '<button class="button ghost small" data-action="cancel-replace">' + t('returnDraft') + '</button>' : '') + '</div>';
+  return heading('', current ? t('fitRelic', { name: current.name }) : t('takeRelic'),
+    current && world.relics.every(Boolean) ? t('circuitFull') : current ? '' : t('circuitTight')) +
+    '<div class="draft-workbench"><div class="option-grid">' + choices + '</div>' +
+    '<div class="draft-circuit">' + relicBoard(world, -1, replacement) +
+    (current ? '<button class="button ghost small" data-action="cancel-replace">' + t('returnDraft') + '</button>' : '') + '</div></div>';
 }
 
 export function campPanel(world, boardSelection) {
   const zone = biomeText(Math.floor((world.depth + 1) / 2));
-  const next = zone.rooms[(world.depth + 1) % 2];
-  const routeChoices = world.routes.map((id, index) => {
-    const route = catalogText('route', id, ROUTES[id]);
-    const color = id === 'grove' ? '#ade5ad' : id === 'vein' ? '#ffbd8f' : '#c8b6f4';
-    return '<button class="route-card" style="--item:' + color + '" data-action="route" data-id="' + id + '">' +
-      '<span class="option-glyph">' + icon(route.glyph) + '</span><span><strong>' + route.name + '</strong>' +
-      '<small>' + route.description + '</small></span><kbd>' + (index + 1) + '</kbd></button>';
-  }).join('');
+  const guardian = world.routes[0] === 'guardian';
+  const next = guardian ? zone.rooms[1] : zone.name;
+  const routeChoices = guardian ?
+    '<button class="route-card guardian-route" data-action="route" data-id="guardian">' + icon('down') +
+    '<strong>' + t('challengeGuardian', { name: zone.boss }) + '</strong><kbd>1</kbd></button>' :
+    world.routes.map((id, index) => {
+      const route = catalogText('route', id, ROUTES[id]);
+      return '<button class="route-card" data-action="route" data-id="' + id + '">' + icon(route.glyph) +
+        '<span><strong>' + route.name + '</strong><small>' + route.description + '</small></span><kbd>' + (index + 1) + '</kbd></button>';
+    }).join('');
   const forgeOptions = Object.entries(FORGE).map(([id, entry]) => {
     const item = catalogText('forge', id, entry);
-    const bought = world.bought.has(id);
-    const disabled = bought || world.ore < item.price || (id === 'repair' && world.player.hp === world.player.maxHp);
+    const bought = world.bought.has(id) || (id === 'temper' && world.tempers);
+    const disabled = bought || world.bought.size > 0 || world.ore < item.price || (id === 'repair' && world.player.hp === world.player.maxHp);
+    const detail = id === 'temper' ? weapon(world.weaponId).tuning : item.description;
     return '<button class="forge-option" data-action="forge" data-id="' + id + '"' + (disabled ? ' disabled' : '') + '>' +
-      '<span class="forge-name">' + icon(item.glyph) + '<span><strong>' + item.name + '</strong><small>' + item.description + '</small></span></span>' +
+      '<span class="forge-name">' + icon(item.glyph) + '<span><strong>' + item.name + '</strong><small>' + detail + '</small></span></span>' +
       '<span class="forge-price">' + (bought ? icon('check') : icon('prism') + item.price) + '</span></button>';
   }).join('');
-  return heading(t('chamberCleared', { depth: world.depth + 1 }), t('wayDown'), t('nextChamber', { name: next })) +
-    '<div class="camp-columns"><section><h3>' + t('chooseRoute') + '</h3><div class="routes">' + routeChoices + '</div></section>' +
+  const draft = world.draftTokens > 0 ? '<button class="button primary" data-action="draft">' +
+    buttonIcon('prism', t('pendingDraft', { count: world.draftTokens })) + '</button>' : '';
+  return heading('', t('wayDown'), t('nextChamber', { name: next })) +
+    '<div class="camp-columns"><section><h3>' + (guardian ? t('guardian') : t('chooseRoute')) + '</h3><div class="routes">' + routeChoices + '</div></section>' +
     '<section><div class="forge-heading"><h3>' + t('forge') + '</h3><span>' + icon('prism') + t('oreCount', { ore: world.ore }) + '</span></div>' +
-    '<div class="forge-options">' + forgeOptions + '</div></section></div>' +
-    '<div class="panel-bottom">' + relicBoard(world, boardSelection) + '</div>';
+    '<div class="forge-options">' + forgeOptions + '</div><p class="forge-limit">' + t('forgeLimit') + '</p></section></div>' +
+    '<div class="panel-bottom">' + relicBoard(world, boardSelection) + draft + '</div>';
 }
 
 export function pausePanel(world, boardSelection) {
-  return heading(t('depth', { depth: world.depth + 1 }), t('paused'), biomeText(world.zone).rooms[world.depth % 2]) +
+  return heading(t('depth', { depth: world.depth + 1 }), t('paused'), roomName(world)) +
     '<div class="panel-bottom pause-board">' + relicBoard(world, boardSelection) + '</div>' +
     '<div class="pause-actions"><button class="button primary" data-action="resume">' + buttonIcon('play', t('resume')) + '</button>' +
     '<button class="button ghost" data-action="settings">' + t('settings') + '</button>' +
     '<button class="button ghost" data-action="controls">' + t('controls') + '</button>' +
+    '<button class="button ghost" data-action="guide">' + t('guide') + '</button>' +
     '<button class="button text-button" data-action="quit">' + t('endRun') + '</button></div>';
 }
 
@@ -151,7 +162,10 @@ export function resultPanel(world, record) {
     const item = relic(slot.id), family = school(item.school);
     return '<span style="--item:' + family.color + '" title="' + item.description + '">' + icon(item.glyph) + item.name + ' ' + roman[slot.rank - 1] + '</span>';
   }).join('');
-  return heading(t(record ? 'personalBest' : world.daily ? 'daily' : world.won ? 'complete' : 'runEnded'), t(world.won ? 'won' : 'lost'), detail) +
+  const routeGlyphs = { breach: 'fuse', relay: 'relay', crossfire: 'split', guardian: 'shield' };
+  const routeLine = '<div class="result-route" aria-label="' + t('endingRoutes') + '">' + world.routeHistory.map(type =>
+    '<span title="' + t(type) + '">' + icon(routeGlyphs[type]) + '</span>').join('') + '</div>';
+  return heading(record ? t('personalBest') : '', t(world.won ? 'won' : 'lost'), detail) + routeLine +
     '<div class="result-stats">' + stats + '</div>' +
     (relics ? '<div class="result-loadout"><h3>' + t('weaponBuild', { weapon: weapon(world.weaponId).name }) + '</h3><div>' + relics + '</div></div>' : '') +
     '<div class="result-seed"><span>' + t('seedShort') + ' <b>' + world.seed + '</b></span><button class="text-button" data-action="copy">' +
@@ -183,9 +197,9 @@ export function controlsPanel() {
       ['move', ['W', 'A', 'S', 'D', 'or', '↑ ↓ ← →']],
       ['aimFire', ['mouse', 'holdClick']],
       ['dash', ['Shift', 'or', 'Space']],
-      ['autoFire', ['F']], ['takeLift', ['E']], ['pause', ['Esc']]
+      ['autoFire', ['F']], ['pause', ['Esc']]
     ]) + '</section><section><h3>' + t('touch') + '</h3>' + controlRows([
-      ['move', ['stick']], ['aimFire', ['automatic']], ['dash', ['rightButton']], ['pause', ['topBar']]
+      ['move', ['stick']], ['aimFire', ['touchAim']], ['dash', ['rightButton']], ['pause', ['topBar']]
     ]) + '<p>' + t('controlTip') + '</p></section></div>';
 }
 
@@ -194,7 +208,7 @@ export function guidePanel(tab) {
     const area = biomeText(index);
     return '<article style="--item:' + biome.accent + '"><div class="zone-mark">' + icon(['leaf', 'prism', 'flame'][index]) +
       '</div><div><h3>' + area.name + '</h3><p>' + area.rooms.join(' · ') + '</p><span>' + t('guardian') + ' · ' + area.boss + '</span></div></article>';
-  }).join('') + '</div><ul class="field-notes">' + ['fieldCharge', 'fieldOre', 'fieldCover', 'fieldRoute'].map(key => '<li>' + t(key) + '</li>').join('') + '</ul>';
+  }).join('') + '</div><ul class="field-notes">' + ['fieldObjects', 'fieldBench', 'fieldStops', 'fieldJobs'].map(key => '<li>' + t(key) + '</li>').join('') + '</ul>';
   const relics = '<div class="guide-schools">' + Object.keys(SCHOOLS).map(id => {
     const family = school(id);
     return '<section style="--item:' + family.color + '"><h3>' + icon(family.glyph) + family.name + '</h3><p>' + family.bonus + '</p>' +

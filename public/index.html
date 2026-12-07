@@ -15,50 +15,34 @@
   <script type="module" src="./src/main.js"></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="header-inner">
-      <button class="brand" data-action="home" aria-label="Fathomfall title screen" data-aria="home">
-        <img src="./art/mark.png" width="28" height="28" alt="">
-        <span data-text="game">Fathomfall</span>
-      </button>
-      <nav aria-label="Game menu" data-aria="gameMenu">
-        <button class="nav-button" data-action="guide"><span class="nav-icon" data-icon="book"></span><span data-text="guide">Field guide</span></button>
-        <button class="nav-button" data-action="controls"><span class="nav-icon" data-icon="dash"></span><span data-text="controls">Controls</span></button>
-        <button class="nav-settings" data-action="settings" aria-label="Settings" data-aria="settings" title="Settings" data-title="settings">
-          <span data-icon="gear"></span><span id="language-label" lang="en">EN</span>
-        </button>
-        <button id="sound-toggle" class="icon-button" data-action="sound" aria-label="Mute audio" aria-pressed="false"></button>
-      </nav>
-    </div>
-  </header>
-
   <main id="home">
     <section class="title-deck" aria-labelledby="title">
-      <div class="title-copy">
-        <p class="eyebrow title-genre" data-text="genre">Top-down roguelike</p>
-        <h1 id="title" class="wordmark" aria-label="Fathomfall" data-aria="game">
-          <span class="title-en" aria-hidden="true"><span>FATHOM</span><span>FALL</span></span>
-          <span class="title-ko" aria-hidden="true" lang="ko">패덤폴</span>
-        </h1>
-        <p class="title-lede" data-text="subtitle">Break ore veins, wire up relics, and fight your way down an abandoned mine.</p>
-        <div class="title-actions">
-          <button class="button primary title-play" data-action="loadout"><span data-icon="play"></span><span data-text="start">Start descent</span><kbd>↵</kbd></button>
-          <button class="button ghost daily-button" data-action="daily"><span data-icon="sun"></span><span data-text="daily">Daily dive</span></button>
-        </div>
-      </div>
       <figure class="vista-frame">
         <canvas id="title-art" aria-hidden="true"></canvas>
-        <figcaption><span aria-hidden="true"></span><span data-text="entryLift">Mosswell · Surface lift</span></figcaption>
       </figure>
-      <div class="title-footer">
-        <button class="quick-controls" data-action="controls">
-          <span class="keyboard-preview"><span><kbd>WASD</kbd><span data-text="move">Move</span></span>
-            <span><kbd data-text="mouse">Mouse</kbd><span data-text="aimFire">Aim &amp; fire</span></span>
-            <span><kbd>Space</kbd><span data-text="dash">Dash</span></span></span>
-          <span class="touch-preview" data-text="controlsShort">Move · Aim · Dash</span>
+      <div class="title-copy">
+        <h1 id="title" class="wordmark" aria-label="Fathomfall" data-aria="game">
+          <span class="title-en" aria-hidden="true">FATHOM<span>FALL</span></span>
+          <span class="title-ko" aria-hidden="true" lang="ko">패덤폴</span>
+        </h1>
+        <p class="title-lede" data-text="subtitle">Shoot the seams. Keep the lift running.</p>
+        <div class="title-actions">
+          <button class="button primary title-play" id="dive" data-action="dive"><span data-icon="down"></span><span data-text="start">Start descent</span><kbd>↵</kbd></button>
+          <button class="button ghost daily-button" data-action="daily"><span data-icon="sun"></span><span data-text="daily">Daily dive</span></button>
+        </div>
+        <button class="equipped-button" data-action="loadout" data-aria="equipment" aria-label="Equipment">
+          <span id="equipped-glyph"></span><span id="equipped-name">Spindle</span><span data-text="changeWeapon">Change weapon</span>
         </button>
         <p class="hero-record" id="home-record" hidden></p>
       </div>
+      <footer class="title-footer" data-aria="gameMenu" aria-label="Game menu">
+        <button class="nav-button" data-action="controls"><span data-icon="dash"></span><span data-text="controls">Controls</span></button>
+        <button class="nav-button" data-action="guide"><span data-icon="book"></span><span data-text="guide">Field guide</span></button>
+        <button class="nav-settings" data-action="settings" aria-label="Settings" data-aria="settings">
+          <span data-icon="gear"></span><span data-text="settings">Settings</span><span id="language-label" lang="en">EN</span>
+        </button>
+        <button id="sound-toggle" class="icon-button" data-action="sound" aria-label="Mute audio" aria-pressed="false"></button>
+      </footer>
     </section>
   </main>
 
@@ -70,6 +54,7 @@
           <h1 id="room-title"></h1>
         </div>
         <div class="game-heading-right">
+          <div id="objective-status" class="objective-status" role="status"><span id="objective-icon"></span><b id="objective-progress"></b></div>
           <div class="chamber-track" id="chamber-track" aria-hidden="true"></div>
           <span class="clock" id="run-clock">00:00</span>
           <button class="icon-button" data-action="pause" aria-label="Pause" data-aria="pause" title="Pause (Esc)" data-title="pauseTitle" data-icon="pause"></button>
@@ -87,12 +72,11 @@
         <div id="boss-hud" class="boss-hud" hidden><span id="boss-name"></span><div class="meter boss-meter"><div id="boss-fill"></div></div></div>
         <div id="room-banner" class="room-banner" aria-hidden="true"><span id="banner-detail"></span><strong id="banner-title"></strong></div>
         <div id="stage-hint" class="stage-hint"></div>
-        <div id="wave-flag" class="wave-flag"></div>
-        <button id="take-lift" class="button primary take-lift" data-action="lift" hidden><span data-icon="down"></span><span data-text="takeLift">Take the lift</span><kbd>E</kbd></button>
+        <p id="objective-note" class="objective-note"></p>
       </div>
       <div id="touch-deck" class="touch-deck" hidden>
         <div id="stick" class="stick" role="group" aria-label="Movement joystick" data-aria="joystick"><span></span><i></i></div>
-        <span id="touch-autofire" data-text="autoFire">Auto-fire</span>
+        <span id="touch-autofire" data-text="touchAim">Tap to aim</span>
         <button class="touch-dash" id="touch-dash" aria-label="Dash" data-aria="dash" data-icon="dash"></button>
       </div>
       <div class="game-deck">

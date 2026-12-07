@@ -30,6 +30,8 @@ const PIXELS = {
   down: ['........','...cc...','...cc...','...cc...','cc.cc.cc','.cccccc.','..cccc..','...cc...'],
   check: ['........','......cc','.....cc.','....cc..','.c.cc...','.ccc....','..c.....','........'],
   gear: ['..c..c..','.cbccbc.','cbccccbc','.cc..cc.','.cc..cc.','cbccccbc','.cbccbc.','..c..c..'],
+  fuse: ['.cc..cc.','.cc..cc.','.cccccc.','...cc...','...cc...','..cccc..','..cccc..','........'],
+  relay: ['...cc...','..cccc..','.cc..cc.','cc....cc','cc....cc','.cc..cc.','..cccc..','...cc...'],
   globe: ['..cccc..','.cc..cc.','c.c..c.c','cccccccc','cccccccc','c.c..c.c','.cc..cc.','..cccc..'],
   arrow: ['...c....','....cc..','.....cc.','.ccccccc','.ccccccc','.....cc.','....cc..','...c....']
 };
@@ -139,12 +141,25 @@ function shadow(ctx, x, y, width, height = width * .3) {
   ctx.fill();
 }
 
+const glows = new Map();
+
 function glow(ctx, x, y, radius, color) {
-  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  gradient.addColorStop(0, color + '45');
-  gradient.addColorStop(.45, color + '1d');
-  gradient.addColorStop(1, color + '00');
-  circle(ctx, x, y, radius, gradient);
+  const key = color + '/' + radius;
+  if (!glows.has(key)) {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = Math.ceil(radius * 2);
+    const light = tile.getContext('2d');
+    const gradient = light.createRadialGradient(radius, radius, 0, radius, radius, radius);
+    gradient.addColorStop(0, color + '45');
+    gradient.addColorStop(.45, color + '1d');
+    gradient.addColorStop(1, color + '00');
+    light.fillStyle = gradient;
+    light.fillRect(0, 0, tile.width, tile.height);
+    // Most radii repeat each frame. The seeded room decor uses several one-off sizes.
+    if (glows.size >= 96) glows.delete(glows.keys().next().value);
+    glows.set(key, tile);
+  }
+  ctx.drawImage(glows.get(key), Math.round(x - radius), Math.round(y - radius));
 }
 
 function shard(ctx, x, y, size, biome, angle = 0) {
@@ -235,6 +250,40 @@ function caveCover(ctx, rock, biome, random) {
   }
 }
 
+function strata(ctx, biome, random) {
+  if (biome.tone === 'moss') {
+    for (const [x, y] of [[58, 171], [288, 74], [850, 448], [950, 299], [151, 475]]) {
+      const span = 84 + random() * 62;
+      poly(ctx, '#202f32', [[x - 21, y - 26], [x + span * .55, y - 17], [x + span, y + 31], [x + 41, y + 45], [x - 13, y + 37]]);
+      for (let i = 0; i < 10; i++) {
+        const tx = x + random() * span, ty = y + (random() - .5) * 57;
+        if (i % 3) tuft(ctx, tx, ty, 9 + random() * 13, biome);
+        else fungus(ctx, tx, ty, 14 + random() * 11, biome);
+      }
+    }
+  } else if (biome.tone === 'glass') {
+    for (let i = 0; i < 14; i++) {
+      const x = 39 + random() * 924, y = 53 + random() * 452;
+      const drift = 60 + random() * 139;
+      poly(ctx, '#222334', [[x - drift, y + 23], [x - drift * .34, y + 3], [x + drift * .86, y - 24], [x + drift, y - 12],
+        [x + drift * .46, y + 5], [x - drift * .52, y + 30]]);
+      line(ctx, x - drift * .68, y + 23, x + drift * .83, y - 16, '#67537178', 2.5);
+      shard(ctx, x, y + 7, 14 + random() * 12, biome, .64);
+    }
+  } else {
+    for (const [x, y] of [[124, 149], [851, 286], [300, 437], [641, 106], [905, 458]]) {
+      const span = 54 + random() * 62;
+      poly(ctx, '#211a25', [[x - 8, y + 3], [x + span, y - 7], [x + span + 18, y + 10], [x + span, y + 29], [x - 13, y + 22]]);
+      line(ctx, x - 4, y + 2, x + span, y - 3, '#6c4845', 4);
+      for (let i = 1; i < span / 10; i++) {
+        const px = x + i * 10;
+        line(ctx, px, y + 2, px + 6, y + 20, '#805a55', 3);
+        if (i % 2) line(ctx, px + 2, y + 13, px + 2, y + 18, '#dc855b', 2);
+      }
+    }
+  }
+}
+
 function environment(seed, biome, boss, layout) {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH / 2;
@@ -269,6 +318,7 @@ function environment(seed, biome, boss, layout) {
     poly(ctx, (i % 3 === 0 ? biome.edge : biome.shadow) + '3a',
       [[x - w, y], [x - w * .83, y - h], [x + w * .17, y - h * 1.45], [x + w, y - h * .18], [x + w * .66, y + h], [x - w * .54, y + h]]);
   }
+  strata(ctx, biome, random);
   layRails(ctx, layout.rails, biome);
   if (boss) {
     const midY = HEIGHT * .44;
@@ -282,7 +332,7 @@ function environment(seed, biome, boss, layout) {
     }
   }
 
-  for (let i = 0; i < 218; i++) {
+  for (let i = 0; i < 157; i++) {
     const x = 33 + random() * 934, y = 40 + random() * 493, size = 4 + random() * 8;
     if (i % 9 === 0) stone(ctx, x, y, size * 1.55, size * .67, biome);
     else if (biome.tone === 'moss' && i % 3 === 0) tuft(ctx, x, y, size, biome);
@@ -340,6 +390,23 @@ export class Scene {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.reducedMotion = reducedMotion;
     this.textures = Object.fromEntries(Object.entries(SPRITES).map(([id, rows]) => [id, spriteImage(rows, PALETTES[id])]));
+    const torso = DIVER.slice(0, 15);
+    this.hitTextures = Object.fromEntries(Object.entries(this.textures).map(([id, source]) => {
+      const tile = document.createElement('canvas');
+      tile.width = source.width;
+      tile.height = source.height;
+      const hit = tile.getContext('2d');
+      hit.filter = 'brightness(1.55)';
+      hit.drawImage(source, 0, 0);
+      return [id, tile];
+    }));
+    this.steps = [
+      this.textures.player,
+      spriteImage([...torso, '....oo.ooo.....', '...oda..o......', '...ooo.........'], DIVER_PALETTE),
+      this.textures.player,
+      spriteImage([...torso, '...ooo.oo......', '.......odo.....', '........ooo....'], DIVER_PALETTE)
+    ];
+    this.slide = spriteImage([...DIVER.slice(0, 12), '....oaaddooo...', '....ooaaoo.....', '...oooo.oo.....'], DIVER_PALETTE);
   }
 
   layout(portrait) {
@@ -379,6 +446,8 @@ export class Scene {
     ctx.drawImage(this.floor, 0, 0, WIDTH, HEIGHT);
     this.drawMotes(world);
     this.drawGroundEffects(world);
+    for (const pad of world.pads) this.drawRelay(pad, world);
+    if (world.objective.exit) this.drawLift(world.objective, world.elapsed);
     if (world.layout.cache) this.drawCache(world.layout.cache, world.elapsed);
     for (const vein of world.veins) this.drawVein(vein, world);
     for (const item of world.pickups) this.drawPickup(item, world.elapsed);
@@ -391,6 +460,7 @@ export class Scene {
     for (const shot of world.hostile) this.drawShot(shot, true);
     this.drawEffects(world);
     ctx.restore();
+    if (this.canvas.width < WIDTH && world.stage === 'fight') this.drawGuidance(world, camera);
     if (world.mode === 'play' && pointer) {
       this.crosshair({ x: pointer.x - camera.x, y: pointer.y + camera.y }, world.weapon.color);
     }
@@ -417,7 +487,15 @@ export class Scene {
       ctx.fillRect(x - 4, y, 3, 2);
       return;
     }
-    glow(ctx, x, y - 6, 39, biome.glow);
+    glow(ctx, x, y - 6, 35, vein.fuse ? '#edbc80' : biome.glow);
+    if (vein.fuse) {
+      const cx = x - 7, cy = y - 43;
+      poly(ctx, '#282031', [[cx - 3, cy - 4], [cx + 17, cy - 4], [cx + 17, cy + 12], [cx - 3, cy + 12]]);
+      ctx.fillStyle = '#ffda9b';
+      ctx.fillRect(cx + 1, cy, 4, 7);
+      ctx.fillRect(cx + 9, cy, 4, 7);
+      ctx.fillRect(cx + 3, cy + 5, 8, 4);
+    }
     shadow(ctx, x, y + 7, 24, 7);
     stone(ctx, x - 18, y + 1, 36, 11, biome);
     shard(ctx, x - 10, y + 5, 18, biome, -.42);
@@ -445,21 +523,90 @@ export class Scene {
     if (!open && Math.floor(time * 3) % 3 !== 2) diamond(ctx, x, y - 22, 4, '#edbd7e');
   }
 
+  drawRelay(pad, world) {
+    const ctx = this.ctx, { x, y, complete } = pad;
+    const near = Math.hypot(x - world.player.x, y - world.player.y) < 51;
+    const tint = complete ? '#b9f5d1' : '#ffd18e';
+    circle(ctx, x, y, 51, '#0d121b9a');
+    ctx.save();
+    ctx.setLineDash(complete ? [] : [5, 6]);
+    circle(ctx, x, y, 51, tint + (near ? 'aa' : '68'), 2);
+    ctx.restore();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = tint;
+    if (pad.time > 0) {
+      ctx.beginPath();
+      ctx.arc(x, y, 49, -Math.PI / 2, -Math.PI / 2 + TAU * pad.time / 2.4);
+      ctx.stroke();
+    }
+    poly(ctx, '#3f3540', [[x - 18, y - 9], [x + 18, y - 9], [x + 21, y + 4], [x + 14, y + 12], [x - 13, y + 12], [x - 21, y + 5]]);
+    line(ctx, x - 13, y - 5, x + 13, y - 5, tint, 2);
+    line(ctx, x - 11, y + 5, x - 2, y + 5, complete ? tint : '#72646d', 3);
+    line(ctx, x + 2, y + 5, x + 11, y + 5, complete ? tint : '#72646d', 3);
+    if (near || complete) glow(ctx, x, y, 40, tint);
+  }
+
+  drawLift(objective, time) {
+    const ctx = this.ctx, { x, y } = objective.exit;
+    const open = objective.progress >= objective.target;
+    const tint = open ? '#ffe0a2' : '#725a55';
+    poly(ctx, '#171922', [[x - 35, y - 24], [x + 35, y - 24], [x + 41, y + 23], [x - 41, y + 23]]);
+    line(ctx, x - 33, y - 17, x + 33, y - 17, '#7d6159', 3);
+    for (const sign of [-1, 1]) {
+      line(ctx, x + sign * 26, y - 17, x + sign * 27, y + 17, '#896855', 4);
+      const powered = objective.progress >= (sign === -1 ? 1 : 2);
+      ctx.fillStyle = powered ? '#ffe5b2' : '#6f5866';
+      ctx.fillRect(x + sign * 31 - 3, y - 5, 6, 6);
+    }
+    if (!open) {
+      for (let i = -2; i <= 2; i++) line(ctx, x + i * 9, y - 15, x + i * 10, y + 16, '#524751', 2);
+      return;
+    }
+    glow(ctx, x, y, 55, tint);
+    const offset = this.reducedMotion() ? 0 : Math.round(Math.sin(time * 7) * 3);
+    for (let i = 0; i < 2; i++) {
+      const y1 = y - 5 + i * 9 + offset;
+      line(ctx, x - 9, y1 + 5, x, y1 - 2, tint, 4);
+      line(ctx, x, y1 - 2, x + 9, y1 + 5, tint, 4);
+    }
+  }
+
+  drawGuidance(world, camera) {
+    const ctx = this.ctx, w = this.canvas.width;
+    const goals = world.objective.exit && world.objective.progress >= world.objective.target ? [world.objective.exit] :
+      world.objective.type === 'breach' ? [...world.veins.filter(v => v.fuse && !v.dead), ...world.pickups.filter(p => p.kind === 'fuse')] :
+      world.pads.filter(pad => !pad.complete);
+    for (const goal of goals) {
+      const roomX = goal.x - camera.x;
+      if (roomX >= 9 && roomX <= w - 9) continue;
+      const direction = roomX < 9 ? -1 : 1;
+      const x = direction < 0 ? 13 : w - 13, y = clamp(goal.y + camera.y, 55, this.canvas.height - 55);
+      poly(ctx, '#201b2a', [[x - 12, y - 11], [x + 12, y - 11], [x + 12, y + 11], [x - 12, y + 11]]);
+      poly(ctx, '#ffd28e', [[x + direction * 8, y], [x - direction * 5, y - 6], [x - direction * 5, y + 6]]);
+    }
+  }
+
   drawPickup(item, time) {
     const ctx = this.ctx;
     const { x, y, kind } = item;
-    const bob = Math.sin(time * 6 + x) * 2;
-    shadow(ctx, x, y + 6, 7, 2.7);
-    const color = kind === 'ore' ? '#ffc38e' : kind === 'hull' ? '#91eda3' : '#b8f4d3';
-    glow(ctx, x, y - 2, 15, color);
-    if (kind === 'hull') {
-      ctx.fillStyle = color;
-      ctx.fillRect(x - 2, y - 7 + bob, 4, 12);
-      ctx.fillRect(x - 6, y - 3 + bob, 12, 4);
+    const dy = y + (this.reducedMotion() ? 0 : Math.round(Math.sin(time * 5 + x) * 2));
+    shadow(ctx, x, y + 6, kind === 'fuse' ? 12 : 7, 3);
+    if (kind === 'fuse') {
+      glow(ctx, x, dy, 29, '#ffc68c');
+      poly(ctx, '#dca067', [[x - 9, dy - 8], [x - 4, dy - 8], [x - 4, dy + 1], [x + 4, dy + 1],
+        [x + 4, dy - 8], [x + 9, dy - 8], [x + 9, dy + 4], [x + 5, dy + 8], [x - 5, dy + 8], [x - 9, dy + 4]]);
+      line(ctx, x - 5, dy + 2, x + 5, dy + 2, '#fff1bd', 3);
+    } else if (kind === 'ore') {
+      poly(ctx, '#d38e57', [[x - 9, dy + 4], [x - 5, dy - 3], [x + 1, dy - 3], [x + 4, dy + 4]]);
+      poly(ctx, '#ffd197', [[x - 3, dy + 1], [x + 1, dy - 7], [x + 6, dy - 7], [x + 8, dy + 1]]);
+      line(ctx, x - 5, dy + 3, x + 7, dy + 3, '#f8b975', 2);
+    } else if (kind === 'hull') {
+      ctx.fillStyle = '#e5ffde';
+      ctx.fillRect(x - 2, dy - 7, 4, 12);
+      ctx.fillRect(x - 6, dy - 3, 12, 4);
     } else {
-      diamond(ctx, x, y + bob, kind === 'ore' ? 7 : 5.5, color);
-      ctx.fillStyle = '#fff3d9';
-      ctx.fillRect(Math.round(x), Math.round(y + bob - 3), 2, 3);
+      line(ctx, x - 4, dy + 5, x + 3, dy - 5, '#82d7bc', 3.5);
+      line(ctx, x - 1, dy + 4, x + 5, dy - 4, '#e0ffed', 2);
     }
   }
 
@@ -478,6 +625,15 @@ export class Scene {
     }
     for (const area of world.hazards) {
       const { x, y, radius, time, fuse } = area;
+      if (area.kind === 'beam') {
+        const alpha = Math.max(.2, 1 - time / area.active);
+        ctx.globalAlpha = alpha;
+        line(ctx, x, y, area.tx, area.ty, '#f080a963', radius * 2.8);
+        line(ctx, x, y, area.tx, area.ty, '#ff8cbd', radius * 1.25);
+        line(ctx, x, y, area.tx, area.ty, '#fff0e0', 4);
+        ctx.globalAlpha = 1;
+        continue;
+      }
       if (time < fuse) {
         circle(ctx, x, y, radius, '#f5a16a1e');
         circle(ctx, x, y, radius, '#fcb180b0', 2);
@@ -492,40 +648,73 @@ export class Scene {
 
   drawPlayer(world) {
     const ctx = this.ctx, p = world.player;
-    const feet = p.y + 12;
-    shadow(ctx, p.x, feet, 17, 6);
-    circle(ctx, p.x, p.y + 7, 18, '#a4ebc067', 1.5);
-    if (p.dashLeft > 0) circle(ctx, p.x, p.y, 25, '#b8ffdfad', 2.3);
-    else if (p.shield > 0) circle(ctx, p.x, p.y, 23, '#fff1bca4', 1.5);
-    const step = Math.hypot(p.vx, p.vy) > 50 && !this.reducedMotion() ? Math.round(Math.sin(world.elapsed * 27) * 2) : 0;
+    const reduced = this.reducedMotion();
+    if (!reduced) {
+      for (const trail of p.trails) {
+        ctx.save();
+        ctx.globalAlpha = .32 * trail.life / .135;
+        ctx.translate(Math.round(trail.x), Math.round(trail.y - 2));
+        if (trail.left) ctx.scale(-1, 1);
+        ctx.drawImage(this.slide, -21, -15, 42, 28);
+        ctx.restore();
+      }
+    }
+    const dashed = p.dashLeft > 0;
+    shadow(ctx, p.x, p.y + 12, 17, 6);
+    if (p.shield > 0) {
+      ctx.save();
+      ctx.setLineDash(dashed ? [] : [4, 5]);
+      circle(ctx, p.x, p.y + 2, 21, dashed ? '#e9ffc895' : '#f3cc8aa5', dashed ? 2 : 1.5);
+      ctx.restore();
+    }
+    const speed = Math.hypot(p.vx, p.vy);
+    const frame = !reduced && speed > 32 ? Math.floor(p.stride * 4) % 4 : 0;
     ctx.save();
-    ctx.translate(Math.round(p.x), Math.round(p.y - 3 + step));
-    if (Math.cos(p.angle) < 0) ctx.scale(-1, 1);
-    ctx.drawImage(this.textures.player, -16, -22, 32, 38);
+    ctx.translate(Math.round(p.x), Math.round(p.y - 3));
+    if ((dashed ? p.dashX : Math.cos(p.angle)) < 0) ctx.scale(-1, 1);
+    if (dashed) ctx.drawImage(this.slide, -20, -15, 40, 31);
+    else ctx.drawImage(p.hurtFlash > .09 && !reduced ? this.hitTextures.player : this.steps[frame], -16, -22, 32, 38);
     ctx.restore();
 
     ctx.save();
-    ctx.translate(Math.round(p.x + Math.cos(p.angle) * (8 - p.recoil * 3)), Math.round(p.y - 2 + Math.sin(p.angle) * 7));
-    ctx.rotate(p.angle);
-    ctx.fillStyle = '#0b1c20';
-    ctx.fillRect(0, -5, 24, 10);
-    ctx.fillStyle = '#4f7b78';
-    ctx.fillRect(2, -4, 18, 7);
-    ctx.fillStyle = world.weapon.color;
-    ctx.fillRect(10, -3, 13, 2);
-    ctx.fillRect(23, -4, 3, 8);
-    ctx.fillStyle = '#fff8d4';
-    ctx.fillRect(23, -1, 3, 2);
-    if (p.recoil > .8) {
-      poly(ctx, world.weapon.color, [[25, -3], [30, -7], [28, -2], [36, 0], [29, 2], [30, 6], [25, 3]]);
+    const origin = 8 - p.recoil * (world.weaponId === 'aftercoil' ? 7 : 3);
+    ctx.translate(Math.round(p.x + Math.cos(p.angle) * origin), Math.round(p.y - 4 + Math.sin(p.angle) * origin));
+    ctx.rotate(p.angle - p.recoil * (world.weaponId === 'aftercoil' ? .15 : .055));
+    if (world.weaponId === 'flarebell') {
+      poly(ctx, '#171c2a', [[0, -6], [17, -6], [23, -9], [27, -9], [27, 8], [17, 7], [0, 5]]);
+      ctx.fillStyle = '#a6845e';
+      ctx.fillRect(4, -5, 15, 10);
+      ctx.fillStyle = '#f5b46e';
+      ctx.fillRect(17, -7, 9, 5);
+      ctx.fillRect(17, 2, 9, 5);
+    } else if (world.weaponId === 'aftercoil') {
+      poly(ctx, '#1c1a2a', [[1, -5], [13, -7], [35, -5], [38, -2], [34, 4], [9, 6], [1, 3]]);
+      ctx.fillStyle = '#7f6992';
+      ctx.fillRect(10, -5, 22, 9);
+      line(ctx, 20, -3, 37, -2, '#d6bef3', 2);
+      line(ctx, 19, 2, 34, 2, '#ad86d1', 2);
+    } else {
+      ctx.fillStyle = '#151b24';
+      ctx.fillRect(0, -5, 24, 10);
+      ctx.fillStyle = '#739a89';
+      ctx.fillRect(5, -4, 12, 8);
+      ctx.fillStyle = '#d1f8ca';
+      ctx.fillRect(12, -2, 12, 3);
+      ctx.fillRect(22, -3, 3, 6);
+    }
+    if (p.recoil > .72) {
+      poly(ctx, world.weapon.color, [[24, -4], [31, -7], [31, -2], [38, 0], [31, 2], [33, 5], [24, 4]]);
     }
     ctx.restore();
+
     if (world.build.ranks.wisp) {
-      const x = p.x + Math.cos(world.elapsed * 2.7) * 31;
-      const y = p.y + Math.sin(world.elapsed * 2.7) * 23;
-      glow(ctx, x, y, 23, '#b1ff9a');
-      diamond(ctx, x, y, 7, '#a8e89c');
-      diamond(ctx, x, y, 3, '#fff2cc');
+      const { x, y } = p.lantern;
+      const hover = !reduced ? Math.round(Math.sin(world.elapsed * 6) * 3) : 0;
+      shadow(ctx, x, y + 4, 10, 3);
+      circle(ctx, x, y, 238, '#b4e6ba2a', 1);
+      glow(ctx, x, y - 10, 28, '#d4f8ba');
+      diamond(ctx, x, y - 12 + hover, 8, '#b6eea8');
+      diamond(ctx, x, y - 12 + hover, 4, '#fff6ce');
     }
   }
 
@@ -537,7 +726,13 @@ export class Scene {
       ctx.globalAlpha = .52;
     }
     if (enemy.wind > 0) {
-      circle(ctx, x, y, radius + 9, '#ffb483a8', 2);
+      if (kind === 'boss') this.bossWarning(enemy, world);
+      else if (kind === 'bloom') {
+        for (let i = 0; i < 5 + world.zone; i++) {
+          const a = enemy.angle + i * TAU / (5 + world.zone);
+          diamond(ctx, x + Math.cos(a) * 24, y + Math.sin(a) * 24, 4, '#ffc9a6');
+        }
+      }
       if (kind === 'ram') {
         const aim = enemy.lock, len = 155;
         poly(ctx, '#ffae6929', [[x, y], [x + Math.cos(aim - .16) * len, y + Math.sin(aim - .16) * len],
@@ -556,7 +751,7 @@ export class Scene {
     if (enemy.burn > 0) glow(ctx, x, y, radius + 14, '#fb8f4c');
     if (kind === 'boss') this.drawBoss(enemy, world);
     else {
-      const sprite = this.textures[kind];
+      const sprite = enemy.hit > .032 && !this.reducedMotion() ? this.hitTextures[kind] : this.textures[kind];
       const width = sprite.width * (kind === 'mite' ? 2.5 : 2.22);
       const height = sprite.height * (kind === 'mite' ? 2.5 : 2.22);
       const bob = this.reducedMotion() ? 0 : Math.round(Math.sin(age * (kind === 'skitter' ? 19 : 6.5) + enemy.phase) * 2.3);
@@ -564,8 +759,8 @@ export class Scene {
       ctx.save();
       ctx.translate(Math.round(x), Math.round(y + bob));
       if (Math.cos(enemy.angle) < 0) ctx.scale(-1, 1);
-      if (enemy.hit > 0) ctx.filter = 'brightness(1.7)';
-      ctx.drawImage(sprite, -width / 2, -height / 2, width, height);
+      const squash = enemy.rush > 0 ? .70 : enemy.wind > 0 ? .85 : enemy.hit > 0 ? .9 : 1;
+      ctx.drawImage(sprite, -width / (2 * squash), -height / 2 * squash, width / squash, height * squash);
       ctx.restore();
       if (enemy.hp < enemy.maxHp) {
         ctx.fillStyle = '#14111b';
@@ -577,6 +772,37 @@ export class Scene {
     ctx.globalAlpha = 1;
   }
 
+  bossWarning(enemy, world) {
+    const ctx = this.ctx;
+    if (enemy.attack === 'beam' || enemy.attack === 'charge' || enemy.attack === 'fan') {
+      const angles = enemy.attack === 'beam' && enemy.charged ? [enemy.lock, enemy.lock + Math.PI] :
+        enemy.attack === 'fan' ? [enemy.lock - .45, enemy.lock, enemy.lock + .45] : [enemy.lock];
+      for (const angle of angles) {
+        const beam = world.beamPreview(enemy, angle);
+        const length = enemy.attack === 'charge' ? Math.min(1, 200 / Math.hypot(beam.tx - beam.x, beam.ty - beam.y)) : 1;
+        const tx = beam.x + (beam.tx - beam.x) * length, ty = beam.y + (beam.ty - beam.y) * length;
+        ctx.save();
+        ctx.setLineDash([8, 9]);
+        line(ctx, beam.x, beam.y, tx, ty, '#f3aaadca', enemy.attack === 'charge' ? 5 : 3);
+        ctx.restore();
+      }
+    } else if (enemy.attack === 'ring' || enemy.attack === 'spiral') {
+      const rays = 12 + world.zone * 2 + (enemy.charged ? 4 : 2);
+      const gap = enemy.charged ? 3 : 4;
+      for (let i = gap; i < rays; i++) {
+        const a = enemy.lock + (i - gap / 2) * TAU / rays;
+        const r = enemy.radius + 17, x = enemy.x + Math.cos(a) * r, y = enemy.y + Math.sin(a) * r;
+        line(ctx, x, y, x + Math.cos(a) * 8, y + Math.sin(a) * 8, '#ffd0ac', 2);
+      }
+    } else {
+      const side = enemy.radius + 12;
+      for (const t of [-1, 1]) {
+        line(ctx, enemy.x - side, enemy.y + t * side, enemy.x - side + 14, enemy.y + t * side, '#ffd1a0', 3);
+        line(ctx, enemy.x + side - 14, enemy.y + t * side, enemy.x + side, enemy.y + t * side, '#ffd1a0', 3);
+      }
+    }
+  }
+
   drawBoss(enemy, world) {
     const ctx = this.ctx, { x, y, age, radius } = enemy;
     const biome = world.biome;
@@ -584,7 +810,11 @@ export class Scene {
     const bob = Math.round(Math.sin(time * 3.8) * 4);
     shadow(ctx, x, y + 31, radius * 1.35, 13);
     glow(ctx, x, y, 94, enemy.charged ? '#ff9d6c' : biome.glow);
-    circle(ctx, x, y, radius + 13, (enemy.charged ? '#f7a17c' : biome.accent) + '66', 2);
+    if (enemy.exposed > 0) {
+      for (const offset of [-.68, .9, 2.45, 4.04]) {
+        diamond(ctx, x + Math.cos(offset) * (radius + 13), y + Math.sin(offset) * (radius + 13), 5, '#fff0b3');
+      }
+    } else circle(ctx, x, y, radius + 13, (enemy.charged ? '#f7a17c' : biome.accent) + '66', 2);
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y + bob));
     if (enemy.hit > 0) ctx.filter = 'brightness(1.38)';
@@ -669,6 +899,15 @@ export class Scene {
       ctx.globalAlpha = item.life / item.max;
       if (item.kind === 'ring') {
         circle(ctx, item.x, item.y, item.radius * (1.15 - .64 * ctx.globalAlpha), item.color, 2.4);
+      } else if (item.kind === 'fracture') {
+        const age = 1 - item.life / item.max;
+        const radius = item.radius * (.45 + .55 * age);
+        for (let side = 0; side < 10; side++) {
+          const angle = side * TAU / 10, half = .15 - age * .085;
+          const a = angle - half, b = angle + half;
+          line(ctx, item.x + Math.cos(a) * radius, item.y + Math.sin(a) * radius,
+            item.x + Math.cos(b) * radius, item.y + Math.sin(b) * radius, item.color, 3 - age);
+        }
       } else {
         const dx = (item.tx - item.x) / 6, dy = (item.ty - item.y) / 6;
         let x = item.x, y = item.y;

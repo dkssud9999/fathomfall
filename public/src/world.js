@@ -1,16 +1,16 @@
 import {
   WIDTH, HEIGHT, WALL, TAU, WEAPONS, BIOMES, RELICS, SCHOOLS, ROUTES, FORGE, ENEMIES,
-  WAVE_SETS, clamp, distance, angleTo, lerp, rng, pick, shuffle, circuit, suggestSocket
+  WAVE_SETS, clamp, distance, angleTo, lerp, rng, shuffle, circuit, suggestSocket
 } from './catalog.js';
 import { roomLayout, coverHit, moveActor, coverWaypoint, spawnPoint } from './rooms.js';
 
 const CENTER = { x: WIDTH / 2, y: HEIGHT / 2 };
 const PLAYER_RADIUS = 13;
 const DEPTHS = 6;
-const BOSS_HP = [1680, 3220, 5530];
+const BOSS_HP = [1520, 2780, 4570];
 const BOSS_PATTERNS = [
-  ['ring', 'fan', 'pools', 'call'],
-  ['spiral', 'fan', 'sweep', 'pools'],
+  ['charge', 'ring', 'pools', 'call'],
+  ['beam', 'spiral', 'sweep', 'pools'],
   ['ring', 'pools', 'sweep', 'spiral', 'call']
 ];
 
@@ -36,6 +36,9 @@ export class World {
     this.score = 0;
     this.elapsed = 0;
     this.draftCount = 0;
+    this.draftTokens = 0;
+    this.routeHistory = [];
+    this.dashBlocks = 0;
     this.tempers = 0;
     this.relics = Array(6).fill(null);
     this.input = {};
@@ -43,7 +46,8 @@ export class World {
     this.hits = 0;
     this.player = {
       ...CENTER, vx: 0, vy: 0, angle: 0, hp: 100, maxHp: 100,
-      fire: 0, dash: 0, dashLeft: 0, dashX: 0, dashY: 0, shield: 0, recoil: 0, wisp: 0
+      fire: 0, dash: 0, dashLeft: 0, dashX: 0, dashY: 0, dashBuffer: 0, dashCaught: 0, shield: 0, recoil: 0,
+      wisp: 0, stride: 0, hurtFlash: 0, trails: []
     };
     this.refreshBuild();
     this.enterRoom(null);
@@ -52,19 +56,29 @@ export class World {
   enterRoom(routeId) {
     this.mode = 'play';
     this.stage = 'fight';
+    this.routeId = routeId;
     this.route = ROUTES[routeId];
     this.zone = Math.floor(this.depth / 2);
     this.biome = BIOMES[this.zone];
     this.isBoss = this.depth % 2 === 1;
     this.roomName = this.biome.rooms[this.depth % 2];
     this.roomSeed = this.seed + '/' + this.depth + '/' + (routeId ?? 'entry');
+    const type = this.isBoss ? 'guardian' : this.route?.type ?? 'breach';
+    this.objective = {
+      type, progress: 0, target: type === 'guardian' ? 1 : 2, exit: type === 'breach' ? { x: CENTER.x, y: 86 } : null
+    };
+    this.routeHistory.push(type);
     this.random = rng(this.roomSeed);
     this.layoutRandom = rng(this.roomSeed + '/waves');
     this.shotRandom = rng(this.roomSeed + '/shot');
-    this.layout = roomLayout(this.roomSeed, this.zone, this.isBoss);
+    this.layout = roomLayout(this.roomSeed, this.zone, this.isBoss, type);
+    this.pads = type === 'relay' ? this.layout.pads.map(point => ({
+      ...spawnPoint(this.layout.cover, point, 32), time: 0, complete: false
+    })) : [];
+    this.bossKilled = false;
     this.roomTime = 0;
     this.wave = 0;
-    this.waveWait = 0;
+    this.nextCrew = type === 'crossfire' ? 6.2 : 5.8;
     this.enemies = [];
     this.spawnQueue = [];
     this.shots = [];
@@ -80,14 +94,18 @@ export class World {
     this.deadBy = '';
     this.hitFlash = 0;
     const p = this.player;
-    Object.assign(p, { x: CENTER.x, y: this.isBoss ? 407 : CENTER.y, vx: 0, vy: 0, dash: 0, dashLeft: 0, shield: .72 });
+    const y = this.isBoss ? 409 : CENTER.y;
+    Object.assign(p, { x: CENTER.x, y, vx: 0, vy: 0, dash: 0, dashLeft: 0, dashBuffer: 0, shield: .6, fire: 0,
+      trails: [], lantern: { x: CENTER.x, y }, forkReady: false });
     if (this.route?.health) this.heal(this.route.health);
 
     const oreRandom = rng(this.roomSeed + '/ore');
-    const locations = shuffle(this.layout.ore, oreRandom);
-    this.veins = locations.slice(0, (this.isBoss ? 2 : 4) + (this.route?.veins ?? 0)).map(({ x, y }) => ({
-      ...spawnPoint(this.layout.cover, { x: x + (oreRandom() - .5) * 24, y: y + (oreRandom() - .5) * 24 }, 19),
-      hp: 27 + this.zone * 8, radius: 17, flash: 0, seed: oreRandom(), dead: false
+    const fuses = type === 'breach' ? this.layout.fusePoints.map(point => ({ ...point, fuse: true })) : [];
+    const orePoints = shuffle(this.layout.ore, oreRandom).filter(point => fuses.every(fuse => distance(point, fuse) > 72));
+    const count = this.isBoss ? 2 : type === 'breach' ? 3 : 4;
+    this.veins = [...fuses, ...orePoints.slice(0, count)].map(({ x, y, fuse }) => ({
+      ...spawnPoint(this.layout.cover, { x: x + (oreRandom() - .5) * 19, y: y + (oreRandom() - .5) * 19 }, 19),
+      hp: (fuse ? 42 : 24) + this.zone * 7, radius: 17, flash: 0, seed: oreRandom(), dead: false, fuse: Boolean(fuse)
     }));
     if (this.isBoss) {
       this.spawnQueue.push({ kind: 'boss', x: CENTER.x, y: 158, at: 1.05 });
@@ -100,46 +118,42 @@ export class World {
   }
 
   prepareWave() {
-    const wave = WAVE_SETS[this.zone][this.wave];
-    const offset = this.roomTime + (this.wave ? .42 : .72);
-    const p = this.player;
+    const { type } = this.objective;
+    const landing = this.roomTime + (this.wave ? .72 : .67);
     const side = this.layoutRandom() < .5 ? -1 : 1;
-    const offsetY = (this.layoutRandom() - .5) * 88;
-    const extras = this.zone + (this.route?.speed > 1 ? 2 : 0);
-    const kinds = [...wave];
-    for (let i = 0; i < extras; i++) {
-      kinds.push(pick(this.zone === 2 ? ['ram', 'seer', 'split', 'bloom'] : ['skitter', 'ram', 'seer'], this.layoutRandom));
-    }
-    this.spawnQueue = kinds.map((kind, i) => {
+    const yShift = (this.layoutRandom() - .5) * 50;
+    const crew = WAVE_SETS[this.zone];
+    const kinds = type === 'crossfire' ? crew[this.wave + 1] :
+      this.wave === 0 ? crew[0].slice(0, this.depth === 0 ? 5 : 7) :
+        this.zone === 0 ? ['ram', 'skitter', 'seer'] : ['ram', this.zone === 1 ? 'seer' : 'split', 'bloom'];
+    const p = this.player;
+    const pointFor = (kind, i) => {
       const support = kind === 'seer' || kind === 'bloom';
       const flank = i % 2 === 0 ? side : -side;
-      const center = (i % 4 < 2 ? -1 : 1) * (116 + this.wave * 22);
-      const anchor = {
-        x: CENTER.x + flank * (support ? 365 : 247 - this.wave * 36 + this.layoutRandom() * 93),
-        y: CENTER.y + center + (this.layoutRandom() - .5) * 91 + offsetY
-      };
-      const point = spawnPoint(this.layout.cover, anchor, ENEMIES[kind].radius + 9, p, this.wave ? 154 : 181);
-      return { kind, ...point, at: offset + Math.floor(i / 2) * (this.wave ? .36 : .42) + (support ? .14 : i % 2 * .08) };
-    }).sort((a, b) => a.at - b.at);
-    if (this.wave) {
-      this.banner = { title: 'wave', detail: '', life: 1, max: 1 };
-      this.notify('wave');
+      const x = CENTER.x + flank * (support ? 363 : 210 + this.layoutRandom() * 101);
+      const y = CENTER.y + yShift + (i % 4 < 2 ? -116 : 114) + (this.layoutRandom() - .5) * 84;
+      return spawnPoint(this.layout.cover, { x, y }, ENEMIES[kind].radius + 9, p, this.wave ? 151 : 174);
+    };
+    for (const [i, kind] of kinds.entries()) {
+      this.spawnQueue.push({ kind, ...pointFor(kind, i), at: landing + Math.floor(i / 2) * .31 + i % 2 * .08, summoned: this.wave > 2 });
     }
+    this.spawnQueue.sort((a, b) => a.at - b.at);
+    if (this.wave) this.notify('wave');
   }
 
-  spawn(kind, x, y, protection = .18) {
+  spawn(kind, x, y, protection = .18, summoned = false) {
     const boss = kind === 'boss';
     const type = ENEMIES[kind];
     const hp = boss ? BOSS_HP[this.zone] : Math.round(type.hp * (1 + this.zone * .31));
     const radius = boss ? 39 + this.zone * 3 : type.radius;
     const point = spawnPoint(this.layout.cover, { x, y }, radius + 3);
     this.enemies.push({
-      id: ++this.count, kind, ...point, hp, maxHp: hp, radius,
-      speed: boss ? 44 + this.zone * 8 : type.speed * (1 + this.zone * .07) * (this.route?.speed ?? 1),
+      id: ++this.count, kind, ...point, hp, maxHp: hp, radius, summoned,
+      speed: boss ? 44 + this.zone * 8 : type.speed * (1 + this.zone * .07),
       color: boss ? this.biome.accent : type.color, hit: 0, spawn: protection,
       cooldown: boss ? .65 : 1.05 + this.random() * 1.1,
       angle: 0, phase: this.random() * TAU, age: 0, wind: 0, rush: 0, burn: 0,
-      attackIndex: 0, charged: false, dead: false
+      attackIndex: 0, charged: false, dead: false, exposed: 0, shoveX: 0, shoveY: 0, calls: 0
     });
   }
 
@@ -150,9 +164,10 @@ export class World {
     p.maxHp = 100 + 20 * (rank.hull ?? 0);
     p.hp = Math.min(p.maxHp, p.hp + (healAddedHull ? Math.max(0, p.maxHp - prior) : 0));
     this.stats = {
-      interval: this.weapon.interval / (1 + .18 * (rank.tempo ?? 0) + .08 * this.build.counts.arc),
-      damage: this.weapon.damage * (1 + .14 * this.tempers + .2 * (rank.cinder ?? 0) + .10 * this.build.counts.ember),
-      dash: Math.max(.58, 1.55 - .24 * (rank.slip ?? 0) - .14 * this.build.counts.root),
+      interval: this.weapon.interval * (this.tempers && this.weaponId === 'aftercoil' ? .75 : 1) /
+        (1 + .18 * (rank.tempo ?? 0) + .08 * this.build.counts.arc),
+      damage: this.weapon.damage * (1 + .2 * (rank.cinder ?? 0) + .10 * this.build.counts.ember),
+      dash: Math.max(.58, 1.38 - .24 * (rank.slip ?? 0) - .14 * this.build.counts.root),
       pickup: 95 + (rank.magnet ?? 0) * 55
     };
   }
@@ -161,7 +176,7 @@ export class World {
     return Math.round(22 + this.level * 9 + this.level ** 1.55 * 2.8);
   }
 
-  offerRelics(origin = 'charge') {
+  offerRelics() {
     const rank = this.build.ranks;
     const random = rng(this.seed + '/relic/' + this.draftCount++);
     const pool = Object.keys(RELICS).filter(id => (rank[id] ?? 0) < 3);
@@ -169,10 +184,27 @@ export class World {
     const owned = shuffle(pool.filter(id => rank[id]), random);
     const all = shuffle(pool, random);
     const sides = this.relics.every(Boolean) ? [...owned.slice(0, 2), ...all] : [...synergies.slice(0, 1), ...all];
-    this.offers = [...new Set(sides)].slice(0, 3);
-    this.returnFromDraft = origin === 'forge' ? 'camp' : 'play';
+    this.offers = this.draftCount === 1 ? ['flash', 'prism', 'wisp'] : [...new Set(sides)].slice(0, 3);
+    this.returnFromDraft = 'camp';
     this.mode = 'draft';
     this.notify('draft');
+  }
+
+  openDraft() {
+    if (this.mode !== 'camp' || !this.draftTokens) return;
+    this.draftTokens--;
+    this.offerRelics();
+  }
+
+  earnDrafts() {
+    let changed = false;
+    while (this.charge >= this.chargeTarget) {
+      this.charge -= this.chargeTarget;
+      this.level++;
+      this.draftTokens++;
+      changed = true;
+    }
+    if (changed) this.notify('charge');
   }
 
   chooseRelic(id, slotIndex) {
@@ -201,8 +233,10 @@ export class World {
     if (this.stage !== 'clear' || this.mode !== 'play' || this.depth >= DEPTHS - 1) return;
     for (const pickup of this.pickups) this.collect(pickup, false);
     this.pickups.length = 0;
+    this.earnDrafts();
+    if (this.depth === 0) this.draftTokens = Math.max(this.draftTokens, 1);
     const random = rng(this.seed + '/fork/' + this.depth);
-    this.routes = shuffle(Object.keys(ROUTES), random).slice(0, 2);
+    this.routes = this.depth % 2 === 0 ? ['guardian'] : shuffle(Object.keys(ROUTES), random).slice(0, 2);
     this.bought = new Set();
     this.mode = 'camp';
     this.notify('camp');
@@ -210,17 +244,18 @@ export class World {
 
   forge(id) {
     const item = FORGE[id];
-    if (this.mode !== 'camp' || !item || this.bought.has(id) || this.ore < item.price) return;
+    if (this.mode !== 'camp' || !item || this.bought.size || this.ore < item.price) return;
+    if (id === 'temper' && this.tempers) return;
     if (id === 'repair' && this.player.hp >= this.player.maxHp) return;
     this.bought.add(id);
     this.ore -= item.price;
-    if (id === 'repair') this.heal(36);
+    if (id === 'repair') this.heal(32);
     if (id === 'temper') {
       this.tempers++;
       this.refreshBuild();
     }
     this.notify('forge');
-    if (id === 'redraw') this.offerRelics('forge');
+    if (id === 'redraw') this.offerRelics();
   }
 
   descend(route) {
@@ -241,8 +276,9 @@ export class World {
     p.hp = Math.max(0, p.hp - amount);
     this.hullLost += amount;
     p.shield = .86;
-    this.shake = Math.max(this.shake, 7.8);
-    this.hitFlash = .25;
+    this.shake = Math.max(this.shake, 5.5);
+    this.hitFlash = .19;
+    p.hurtFlash = .23;
     this.sparks(p.x, p.y, '#ffab91', 18, 140, 4);
     this.label(p.x, p.y - 22, '−' + amount, '#ffb398');
     this.notify('hurt');
@@ -274,8 +310,8 @@ export class World {
     }
   }
 
-  blast(x, y, radius, color) {
-    this.arcs.push({ x, y, radius, color, kind: 'ring', life: .33, max: .33 });
+  blast(x, y, radius, color, kind = 'ring') {
+    this.arcs.push({ x, y, radius, color, kind, life: .29, max: .29 });
   }
 
   setInput(input) {
@@ -284,88 +320,81 @@ export class World {
 
   step(dt) {
     if (this.mode !== 'play') return;
-    this.roomTime += dt;
-    this.elapsed += dt;
     this.shake = Math.max(0, this.shake - dt * 19);
     this.hitFlash = Math.max(0, (this.hitFlash ?? 0) - dt);
     if (this.banner) this.banner.life -= dt;
+
+    if (this.stage === 'clear') {
+      this.clearTime += dt;
+      this.updateVisuals(dt);
+      if (this.depth === DEPTHS - 1 && this.clearTime > 1.2) this.finish(true);
+      else if (this.clearTime > .82) this.openCamp();
+      return;
+    }
+
+    this.roomTime += dt;
+    this.elapsed += dt;
     this.updatePlayer(dt);
     this.updateShots(dt);
     if (this.mode === 'result') return;
     this.updatePickups(dt);
     this.updateVisuals(dt);
-
+    this.updateEnemies(dt);
     if (this.mode === 'result') return;
-    if (this.stage === 'fight') {
-      this.updateEnemies(dt);
-      if (this.mode === 'result') return;
-      this.updateVents();
-      this.updateHazards(dt);
-      if (this.mode === 'result') return;
-      this.updateEncounter(dt);
-    } else {
-      this.clearTime += dt;
-      if (this.depth === DEPTHS - 1 && this.clearTime > 2) {
-        this.finish(true);
-        return;
-      }
-    }
-    if (this.charge >= this.chargeTarget) {
-      this.charge -= this.chargeTarget;
-      this.level++;
-      this.offerRelics();
-    }
+    this.updateVents();
+    this.updateHazards(dt);
+    if (this.mode === 'result') return;
+    this.earnDrafts();
+    this.updateEncounter(dt);
   }
 
   updatePlayer(dt) {
     const p = this.player;
     const i = this.input;
     p.shield = Math.max(0, p.shield - dt);
+    p.hurtFlash = Math.max(0, p.hurtFlash - dt);
     p.dash = Math.max(0, p.dash - dt);
-    p.recoil = Math.max(0, p.recoil - dt * 5.8);
-    p.fire = Math.max(0, p.fire - dt);
+    p.dashBuffer = i.dash ? .135 : Math.max(0, p.dashBuffer - dt);
+    p.recoil = Math.max(0, p.recoil - dt * 6.5);
+    p.fire = Math.max(-dt, p.fire - dt);
     p.wisp = Math.max(0, p.wisp - dt);
     const ix = i.x || 0, iy = i.y || 0;
     const inputLength = Math.hypot(ix, iy);
     const dx = ix / Math.max(1, inputLength), dy = iy / Math.max(1, inputLength);
-    const target = i.auto ? this.target(p, true) : i.aim;
+    const target = i.auto && !i.fire ? this.target(p, true) : i.aim;
     if (target && distance(p, target) > 6) p.angle = angleTo(p, target);
     else if (inputLength > .1) p.angle = Math.atan2(dy, dx);
 
-    if (i.dash && p.dash === 0) {
+    if (p.dashBuffer > 0 && p.dash === 0) {
       const angle = inputLength > .1 ? Math.atan2(dy, dx) : p.angle;
       p.dash = this.stats.dash;
-      p.dashLeft = .165;
-      p.shield = Math.max(p.shield, .255);
-      p.dashX = Math.cos(angle) * 710;
-      p.dashY = Math.sin(angle) * 710;
-      this.shake = Math.max(this.shake, 3.5);
-      this.blast(p.x, p.y, 44, '#bff7d9');
-      this.sparks(p.x, p.y, '#bff7d9', 15, 167, 4, angle + Math.PI);
+      p.dashBuffer = 0;
+      p.dashLeft = .155;
+      p.shield = Math.max(p.shield, .204);
+      p.dashX = Math.cos(angle) * 750;
+      p.dashY = Math.sin(angle) * 750;
+      p.dashCaught = 0;
       this.notify('dash');
-      const flash = this.build.ranks.flash ?? 0;
-      if (flash) {
-        const radius = 98 + flash * 23;
-        this.blast(p.x, p.y, radius, '#ffc480');
-        this.hostile = this.hostile.filter(shot => distance(shot, p) > radius);
-        for (const enemy of this.enemies) {
-          if (distance(p, enemy) < radius + enemy.radius) this.damage(enemy, 21 + flash * 13);
-        }
-      }
-      if (this.build.active.has('Wild Hunt')) this.fireWisp(true);
     }
-    if (p.dashLeft > 0) {
+    const dashed = p.dashLeft > 0;
+    for (const trail of p.trails) trail.life -= dt;
+    p.trails = p.trails.filter(trail => trail.life > 0);
+    if (dashed) {
       p.dashLeft = Math.max(0, p.dashLeft - dt);
       p.vx = p.dashX;
       p.vy = p.dashY;
-      this.sparks(p.x, p.y + 7, '#7ac9a1', 2, 76, 7, Math.atan2(p.vy, p.vx) + Math.PI);
+      if (!p.trails.length || distance(p, p.trails.at(-1)) > 15) {
+        p.trails.push({ x: p.x, y: p.y, left: p.dashX < 0, life: .135 });
+      }
     } else {
-      const easing = 1 - Math.exp(-dt * 20);
-      p.vx = lerp(p.vx, dx * 242, easing);
-      p.vy = lerp(p.vy, dy * 242, easing);
+      const easing = 1 - Math.exp(-dt * (inputLength > .1 ? 26 : 33));
+      p.vx = lerp(p.vx, dx * 250, easing);
+      p.vy = lerp(p.vy, dy * 250, easing);
     }
+    const x = p.x, y = p.y;
     moveActor(p, p.vx * dt, p.vy * dt, PLAYER_RADIUS, this.layout.cover);
-    if (i.dash && p.dashLeft > 0 && !inputLength) p.angle = Math.atan2(p.dashY, p.dashX);
+    p.stride += Math.hypot(p.x - x, p.y - y) / 44;
+    if (dashed && p.dashLeft === 0) this.landDash();
     const cache = this.layout.cache;
     if (cache && !cache.open && distance(cache, p) < 29 && !coverHit(this.layout.cover, p, cache)) {
       cache.open = true;
@@ -375,8 +404,32 @@ export class World {
       this.label(cache.x, cache.y - 14, '+' + cache.amount, '#ffcd83');
       this.notify('cache');
     }
-    if ((i.fire || (i.auto && target && !coverHit(this.layout.cover, p, target))) && p.fire === 0) this.fireWeapon();
+    if ((i.fire || (i.auto && target && !coverHit(this.layout.cover, p, target))) && p.fire <= 0) this.fireWeapon();
     if (this.build.ranks.wisp && p.wisp === 0) this.fireWisp();
+  }
+
+  landDash() {
+    const p = this.player;
+    if (this.weaponId === 'flarebell') p.fire = 0;
+    if (this.build.active.has('Voltstep')) p.forkReady = true;
+    if (this.build.ranks.wisp) {
+      p.lantern = { x: p.x, y: p.y };
+      if (this.build.active.has('Wild Hunt')) this.fireWisp(true);
+    }
+    const rank = this.build.ranks.flash;
+    if (!rank) return;
+    const radius = 72 + rank * 15 + Math.min(p.dashCaught, 3) * 8;
+    this.blast(p.x, p.y, radius, '#ffc780', 'fracture');
+    this.hostile = this.hostile.filter(shot => distance(shot, p) > radius);
+    for (const enemy of this.enemies) {
+      if (distance(p, enemy) < radius + enemy.radius) this.damage(enemy, 18 + rank * 13 + Math.min(p.dashCaught, 3) * 16);
+    }
+    if (this.build.active.has('Breaker')) {
+      for (const vein of this.veins) {
+        if (!vein.dead && distance(p, vein) < radius) this.mine(vein);
+      }
+    }
+    this.notify(p.dashCaught ? 'dashBurst' : 'fracture');
   }
 
   target(source, includeOre = false) {
@@ -418,17 +471,19 @@ export class World {
     const p = this.player, w = this.weapon, rank = this.build.ranks;
     const angle = p.angle;
     const origin = { x: p.x, y: p.y - 2 };
-    const muzzle = { x: origin.x + Math.cos(angle) * 22, y: origin.y + Math.sin(angle) * 22 };
+    const muzzle = { x: origin.x + Math.cos(angle) * 10, y: origin.y + Math.sin(angle) * 10 };
     const wall = coverHit(this.layout.cover, origin, muzzle, 2);
     const clearance = wall ? Math.max(0, wall.time - .08) : 1;
     const x = lerp(origin.x, muzzle.x, clearance), y = lerp(origin.y, muzzle.y, clearance);
-    p.fire = this.stats.interval;
+    p.fire += this.stats.interval;
     p.recoil = this.weaponId === 'spindle' ? .56 : 1;
     this.volleys++;
-    for (let i = 0; i < w.pellets; i++) {
-      const fan = w.pellets > 1 ? (i / (w.pellets - 1) - .5) * w.spread : (this.shotRandom() - .5) * w.spread;
+    const pellets = w.pellets + (this.tempers && this.weaponId === 'flarebell' ? 2 : 0);
+    const tunedPierce = this.tempers && this.weaponId === 'spindle' && this.volleys % 3 === 0 ? 1 : 0;
+    for (let i = 0; i < pellets; i++) {
+      const fan = pellets > 1 ? (i / (pellets - 1) - .5) * w.spread : (this.shotRandom() - .5) * w.spread;
       this.shot(x, y, angle + fan, this.stats.damage, {
-        speed: w.speed, size: w.size, pierce: w.pierce + (rank.prism ?? 0),
+        speed: w.speed, size: w.size, pierce: w.pierce + tunedPierce + (rank.prism ?? 0),
         color: w.color, kind: this.weaponId, life: this.weaponId === 'flarebell' ? .64 : 1.4
       });
     }
@@ -449,10 +504,9 @@ export class World {
 
   fireWisp(burst = false) {
     const p = this.player;
-    const x = p.x + Math.cos(this.elapsed * 2.7) * 31;
-    const y = p.y + Math.sin(this.elapsed * 2.7) * 23;
-    const target = this.target({ x, y });
-    if (!target) return;
+    const { x, y } = p.lantern;
+    const target = this.target(p.lantern);
+    if (!target || distance(p.lantern, target) > 238) return;
     p.wisp = 1.04 / (1 + .38 * (this.build.ranks.wisp ?? 0));
     const directions = burst ? [-.18, 0, .18] : [0];
     for (const offset of directions) {
@@ -479,7 +533,10 @@ export class World {
         if (enemy.dead || enemy.spawn > 0 || shot.struck.has(enemy.id)
           || distance(shot, enemy) > shot.size + enemy.radius) continue;
         shot.struck.add(enemy.id);
+        enemy.shoveX = Math.cos(shot.angle) * (shot.kind === 'aftercoil' ? 102 : 55);
+        enemy.shoveY = Math.sin(shot.angle) * (shot.kind === 'aftercoil' ? 102 : 55);
         this.hitEnemy(enemy, shot.damage);
+        this.notify(enemy.kind === 'boss' ? 'armorHit' : 'hit');
         this.sparks(shot.x, shot.y, shot.color, 5, 110, 3, shot.angle);
         if (shot.pierce-- === 0) {
           shot.life = 0;
@@ -510,8 +567,12 @@ export class World {
       if (shot.life > 0 && distance(shot, p) < PLAYER_RADIUS + shot.size - 2) {
         if (p.shield <= 0 || p.dashLeft > 0) {
           shot.life = 0;
-          if (p.dashLeft > 0) this.sparks(shot.x, shot.y, '#d4fccc', 4, 88, 3);
-          else this.hurt(shot.damage, shot.source);
+          if (p.dashLeft > 0) {
+            p.dashCaught++;
+            this.dashBlocks++;
+            this.sparks(shot.x, shot.y, '#d4fccc', 5, 110, 2);
+            this.notify('dashCatch');
+          } else this.hurt(shot.damage, shot.source);
         }
       }
     }
@@ -533,7 +594,8 @@ export class World {
     if (ranks.burn) enemy.burn = 2;
     this.damage(enemy, amount, true);
     this.hits++;
-    if (ranks.fork && this.hits % 4 === 0) {
+    if (ranks.fork && (this.hits % 4 === 0 || this.player.forkReady)) {
+      this.player.forkReady = false;
       const used = new Set([enemy.id]);
       let from = enemy;
       let remaining = this.build.active.has('Storm Choir') ? 2 : 1;
@@ -551,30 +613,35 @@ export class World {
 
   damage(enemy, amount, direct = false) {
     if (enemy.dead || enemy.spawn > 0) return;
-    enemy.hp -= amount;
+    enemy.hp -= enemy.exposed > 0 ? amount * 1.36 : amount;
     enemy.hit = .095;
-    if (direct && (this.weaponId === 'aftercoil' || enemy.kind === 'boss' || this.hits % 3 === 0)) {
+    if (direct && this.weaponId === 'aftercoil' && enemy.kind !== 'boss') {
       this.label(enemy.x, enemy.y - enemy.radius - 6, Math.round(amount), this.weapon.color, .45);
     }
     if (enemy.hp > 0) return;
     enemy.dead = true;
     const boss = enemy.kind === 'boss';
-    this.kills++;
-    this.score += boss ? 725 + 375 * this.zone : 40 + (ENEMIES[enemy.kind]?.xp ?? 2) * 5;
-    this.sparks(enemy.x, enemy.y, enemy.color, boss ? 75 : 18, boss ? 220 : 139, boss ? 7 : 4);
-    this.blast(enemy.x, enemy.y, boss ? 130 : enemy.radius * 1.55, enemy.color);
-    this.shake = Math.max(this.shake, boss ? 13 : 2.8);
+    if (boss) this.bossKilled = true;
+    if (!enemy.summoned) {
+      this.kills++;
+      this.score += boss ? 725 + 375 * this.zone : 40 + (ENEMIES[enemy.kind]?.xp ?? 2) * 5;
+    }
+    this.sparks(enemy.x, enemy.y, enemy.color, boss ? 48 : 9, boss ? 184 : 101, boss ? 6 : 3);
+    if (boss) this.blast(enemy.x, enemy.y, 120, enemy.color, 'fracture');
+    this.shake = Math.max(this.shake, boss ? 9 : 1.4);
     this.notify(boss ? 'bossDown' : 'kill');
     const xp = boss ? 51 + this.zone * 14 : ENEMIES[enemy.kind].xp;
-    this.drop(enemy.x, enemy.y, 'charge', Math.ceil(xp * (this.route?.yield ?? 1)));
-    if (boss || this.random() < .24) this.drop(enemy.x + 10, enemy.y - 7, 'ore', boss ? 4 : 1);
-    if (!boss && this.kills % 17 === 0) this.drop(enemy.x - 8, enemy.y + 7, 'hull', 12);
+    if (!enemy.summoned) {
+      this.drop(enemy.x, enemy.y, 'charge', Math.ceil(xp * (this.route?.yield ?? 1)));
+      if (boss || this.kills % 7 === 0) this.drop(enemy.x + 10, enemy.y - 7, 'ore', boss ? 4 : 1);
+      if (!boss && this.kills % 16 === 0) this.drop(enemy.x - 8, enemy.y + 7, 'hull', 12);
+    }
     if (enemy.kind === 'split') {
       this.spawn('mite', enemy.x - 11, enemy.y - 7, .26);
       this.spawn('mite', enemy.x + 11, enemy.y + 7, .26);
     }
     const rank = this.build.ranks;
-    if (rank.leech && this.kills % 5 === 0) this.heal(4 * rank.leech);
+    if (rank.leech && !enemy.summoned && this.kills % 5 === 0) this.heal(4 * rank.leech);
     if (rank.shatter) {
       const radius = 41 + rank.shatter * 15;
       this.blast(enemy.x, enemy.y, radius, '#ffc084');
@@ -587,13 +654,21 @@ export class World {
   }
 
   mine(vein) {
+    if (vein.dead || this.stage !== 'fight') return;
     vein.dead = true;
     this.mined++;
-    this.score += 35;
-    this.sparks(vein.x, vein.y, this.biome.ore, 21, 140, 5);
-    this.blast(vein.x, vein.y, 31, this.biome.ore);
-    for (let i = -1; i < 2; i++) this.drop(vein.x + i * 12, vein.y + i * 4, 'ore', 1);
-    this.notify('mine');
+    this.score += 45;
+    const radius = vein.fuse ? 116 : 87;
+    const ore = this.objective.type === 'breach' && this.depth !== 0 ? 3 : 2;
+    this.sparks(vein.x, vein.y, this.biome.ore, 17, 130, 5);
+    this.blast(vein.x, vein.y, radius, '#ffd08a', 'fracture');
+    this.hostile = this.hostile.filter(shot => distance(shot, vein) > radius);
+    for (const enemy of this.enemies) {
+      if (distance(enemy, vein) < radius && !coverHit(this.layout.cover, vein, enemy)) this.damage(enemy, vein.fuse ? 55 : 39);
+    }
+    this.drop(vein.x, vein.y, 'ore', ore);
+    if (vein.fuse) this.drop(vein.x + 13, vein.y, 'fuse', 1);
+    this.notify(vein.fuse ? 'seam' : 'mine');
   }
 
   drop(x, y, kind, amount) {
@@ -604,7 +679,10 @@ export class World {
     if (pickup.kind === 'charge') this.charge += pickup.amount;
     if (pickup.kind === 'ore') this.ore += pickup.amount;
     if (pickup.kind === 'hull') this.heal(pickup.amount);
-    if (sound && pickup.kind !== 'charge') this.notify('pickup');
+    if (pickup.kind === 'fuse') {
+      this.objective.progress += pickup.amount;
+      this.notify(this.objective.progress === this.objective.target ? 'exitOpen' : 'fuse');
+    } else if (sound && pickup.kind !== 'charge') this.notify(pickup.kind === 'ore' ? 'orePickup' : 'pickup');
   }
 
   updatePickups(dt) {
@@ -618,7 +696,8 @@ export class World {
         this.pickups.splice(i, 1);
         continue;
       }
-      if ((gap < this.stats.pickup || this.stage === 'clear') && item.age > .19) item.pulled = true;
+      const reach = item.kind === 'fuse' ? 64 : this.stats.pickup;
+      if (gap < reach && item.age > .12) item.pulled = true;
       if (!item.pulled || gap < .001) continue;
       item.speed += dt * (850 + 165 * (this.build.ranks.magnet ?? 0));
       const movement = Math.min(gap, item.speed * dt);
@@ -648,26 +727,57 @@ export class World {
   updateEncounter(dt) {
     while (this.spawnQueue.length && this.spawnQueue[0].at <= this.roomTime) {
       const next = this.spawnQueue.shift();
-      this.spawn(next.kind, next.x, next.y);
+      this.spawn(next.kind, next.x, next.y, .18, next.summoned);
     }
-    if (this.spawnQueue.length || this.enemies.length) return;
-    if (!this.isBoss && this.wave < WAVE_SETS[this.zone].length - 1) {
-      this.waveWait += dt;
-      if (this.waveWait >= .83) {
-        this.wave++;
-        this.waveWait = 0;
-        this.prepareWave();
+    const o = this.objective, player = this.player;
+    const reached = o.progress >= o.target;
+    const atExit = !o.exit || distance(o.exit, player) < 38;
+    if (o.type === 'relay') {
+      for (const pad of this.pads) {
+        if (pad.complete || distance(pad, player) > 51) continue;
+        pad.time = Math.min(2.4, pad.time + dt);
+        if (pad.time >= 2.4) {
+          pad.complete = true;
+          o.progress++;
+          this.blast(pad.x, pad.y, 86, '#88e8d7', 'fracture');
+          this.hostile = this.hostile.filter(shot => distance(shot, pad) > 86);
+          this.notify('relay');
+        }
       }
-      return;
     }
+
+    const empty = this.spawnQueue.length === 0 && this.enemies.length === 0;
+    if (o.type === 'crossfire') {
+      o.progress = this.wave;
+      if (this.wave === 0 && (empty || this.roomTime > this.nextCrew)) {
+        this.wave++;
+        this.prepareWave();
+      } else if (this.wave === 1 && empty) o.progress = 2;
+    } else if (o.type === 'guardian') {
+      if (this.bossKilled) o.progress = 1;
+    } else if ((!reached || !atExit) && this.roomTime > this.nextCrew && this.enemies.length + this.spawnQueue.length < 8) {
+      this.wave++;
+      this.nextCrew = this.roomTime + (this.zone === 0 ? 5.4 : 4.7);
+      this.prepareWave();
+    }
+    if (o.progress >= o.target && atExit) this.clearRoom();
+  }
+
+  clearRoom() {
     this.stage = 'clear';
     this.clearTime = 0;
     this.hostile.length = 0;
+    this.shots.length = 0;
     this.hazards.length = 0;
-    this.score += 280 + this.depth * 65;
-    this.heal(this.isBoss ? 12 : 6);
+    this.spawnQueue.length = 0;
+    this.enemies.length = 0;
+    for (const pickup of this.pickups) this.collect(pickup, false);
+    this.pickups.length = 0;
+    this.earnDrafts();
+    this.score += 350 + this.depth * 95;
+    this.heal(this.isBoss ? 14 : 7);
     const title = this.depth === DEPTHS - 1 ? 'cavernQuiet' : this.isBoss ? 'guardianDown' : 'chamberClear';
-    this.banner = { title, detail: '', life: 2.5, max: 2.5 };
+    this.banner = { title, detail: '', life: 1, max: 1 };
     this.notify('clear');
   }
 
@@ -678,6 +788,7 @@ export class World {
       const boss = enemy.kind === 'boss';
       enemy.age += dt;
       enemy.hit = Math.max(0, enemy.hit - dt);
+      enemy.exposed = Math.max(0, enemy.exposed - dt);
       enemy.spawn = Math.max(0, enemy.spawn - dt);
       if (enemy.spawn > 0) continue;
       if (enemy.burn > 0) {
@@ -697,8 +808,12 @@ export class World {
           x: CENTER.x + Math.cos(enemy.age * (.55 + this.zone * .12)) * (135 + this.zone * 30),
           y: CENTER.y - 59 + Math.sin(enemy.age * .91) * 102
         });
-        speed *= enemy.wind > 0 ? .3 : 1;
-        this.updateBoss(enemy, dt);
+        speed *= enemy.wind > 0 ? enemy.attack === 'beam' ? 0 : .26 : 1;
+        if (enemy.rush > 0) {
+          enemy.rush -= dt;
+          travel = enemy.lock;
+          speed = 395 + (enemy.charged ? 55 : 0);
+        } else this.updateBoss(enemy, dt);
       } else if (enemy.kind === 'ram') {
         if (enemy.rush > 0) {
           enemy.rush -= dt;
@@ -753,7 +868,19 @@ export class World {
         }
         travel = angleTo(enemy, enemy.waypoint);
       } else enemy.waypoint = null;
-      moveActor(enemy, (Math.cos(travel) * speed + pushX) * dt, (Math.sin(travel) * speed + pushY) * dt, enemy.radius, this.layout.cover);
+      const resist = boss || enemy.rush > 0 ? .18 : 1;
+      const oldX = enemy.x, oldY = enemy.y;
+      moveActor(enemy, (Math.cos(travel) * speed + pushX + enemy.shoveX * resist) * dt,
+        (Math.sin(travel) * speed + pushY + enemy.shoveY * resist) * dt, enemy.radius, this.layout.cover);
+      if (boss && enemy.rush > 0 && Math.hypot(enemy.x - oldX, enemy.y - oldY) < speed * dt * .35) {
+        enemy.rush = 0;
+        enemy.exposed = 1.24;
+        enemy.cooldown = 1.34;
+        this.sparks(enemy.x, enemy.y, '#ffde9f', 23, 155, 4);
+        this.notify('stagger');
+      }
+      enemy.shoveX *= Math.exp(-dt * 14);
+      enemy.shoveY *= Math.exp(-dt * 14);
       if (distance(enemy, p) < enemy.radius + PLAYER_RADIUS - 4) {
         const source = boss ? 'boss' : enemy.kind;
         this.hurt(boss ? 26 : ENEMIES[enemy.kind].damage, source);
@@ -820,15 +947,30 @@ export class World {
     if (enemy.cooldown > 0) return;
     const cycle = BOSS_PATTERNS[this.zone];
     enemy.attack = cycle[enemy.attackIndex++ % cycle.length];
-    enemy.wind = .60 - this.zone * .045;
+    enemy.wind = enemy.attack === 'beam' || enemy.attack === 'charge' ? .78 : .60 - this.zone * .045;
     enemy.cooldown = (phase === 1 ? 1.24 : .94) - this.zone * .10;
     enemy.lock = angleTo(enemy, this.player);
+    if (enemy.attack === 'beam' || enemy.attack === 'charge') this.notify('warning');
   }
 
   bossAttack(enemy, phase) {
     const { x, y, lock, attack } = enemy;
     const options = { size: 7, damage: 16 + this.zone * 2, source: 'boss', color: '#ffad93' };
     const speed = 171 + this.zone * 22 + (phase - 1) * 27;
+    if (attack === 'charge') {
+      enemy.rush = .38;
+      this.notify('ramCharge');
+      return;
+    }
+    if (attack === 'beam') {
+      enemy.exposed = .84;
+      for (const angle of phase === 2 ? [lock, lock + Math.PI] : [lock]) {
+        const beam = this.beamPreview(enemy, angle);
+        this.hazards.push({ ...beam, kind: 'beam', source: options.source, damage: 23, time: 0, fuse: 0, active: .28 });
+      }
+      this.notify('beam');
+      return;
+    }
     if (attack === 'ring' || attack === 'spiral') {
       const rays = 12 + this.zone * 2 + phase * 2;
       const gap = 3 + (phase === 1 ? 1 : 0);
@@ -859,13 +1001,14 @@ export class World {
           clamp(player.y + Math.sin(cross) * i * 66, WALL + 22, HEIGHT - WALL - 22),
           29 + this.zone * 4, .77 + (i + 3) * .09, options);
       }
-    } else {
-      const available = Math.max(0, 6 - this.enemies.filter(other => !other.dead && other.kind !== 'boss').length);
+    } else if (enemy.calls < 4) {
+      enemy.calls++;
+      const available = Math.max(0, 5 - this.enemies.filter(other => !other.dead && other.kind !== 'boss').length);
       for (let i = 0; i < Math.min(phase + 1, available); i++) {
         const angle = lock + Math.PI / 2 + (i - 1) * 1.11;
         this.spawn(this.zone === 0 ? 'skitter' : i === 1 ? 'seer' : 'ram',
           clamp(x + Math.cos(angle) * 102, WALL + 17, WIDTH - WALL - 17),
-          clamp(y + Math.sin(angle) * 102, WALL + 17, HEIGHT - WALL - 17), .63);
+          clamp(y + Math.sin(angle) * 102, WALL + 17, HEIGHT - WALL - 17), .63, true);
       }
     }
     this.blast(x, y, enemy.radius + 31, options.color);
@@ -888,6 +1031,13 @@ export class World {
     this.nextVent = this.roomTime + (this.zone === 1 ? 7.2 : 5.7);
   }
 
+  beamPreview(origin, angle) {
+    const target = { x: origin.x + Math.cos(angle) * 1120, y: origin.y + Math.sin(angle) * 1120 };
+    const hit = coverHit(this.layout.cover, origin, target, 3);
+    const cut = hit?.time ?? 1;
+    return { x: origin.x, y: origin.y, tx: lerp(origin.x, target.x, cut), ty: lerp(origin.y, target.y, cut), radius: 12 };
+  }
+
   pool(x, y, radius, fuse, options) {
     this.hazards.push({ x, y, radius, fuse, time: 0, active: .34, ...options });
   }
@@ -896,7 +1046,13 @@ export class World {
     for (const area of this.hazards) {
       area.time += dt;
       if (area.time < area.fuse || area.time > area.fuse + area.active) continue;
-      if (distance(area, this.player) < area.radius + PLAYER_RADIUS * .55) this.hurt(area.damage + 5, area.source);
+      let gap = distance(area, this.player);
+      if (area.kind === 'beam') {
+        const dx = area.tx - area.x, dy = area.ty - area.y;
+        const along = clamp(((this.player.x - area.x) * dx + (this.player.y - area.y) * dy) / Math.max(1, dx * dx + dy * dy), 0, 1);
+        gap = Math.hypot(area.x + along * dx - this.player.x, area.y + along * dy - this.player.y);
+      }
+      if (gap < area.radius + PLAYER_RADIUS * .55) this.hurt(area.damage + 5, area.source);
     }
     this.hazards = this.hazards.filter(area => area.time <= area.fuse + area.active);
   }

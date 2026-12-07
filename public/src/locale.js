@@ -16,11 +16,48 @@ export const getLanguage = () => language;
 
 const text = {
   game: ['Fathomfall', '패덤폴'],
+  footage: ['Playtest footage', '플레이테스트 영상'],
+  footageDetail: ['Three routes and a six-chamber clear. Footage was recorded in Chromium with scripted keyboard and pointer input.', '세 가지 경로와 여섯 구역 돌파 장면입니다. 크로미움에서 키보드와 포인터 입력을 자동화해 녹화했습니다.'],
+  footageControl: ['Play Fathomfall', '패덤폴 플레이'],
+  footageFlare: ['Flarebell recovers fuses and installs Flashpoint at the lift.', '플레어벨로 퓨즈를 회수하고 승강기에서 발화점을 장착합니다.'],
+  footageFault: ['Flarebell and Flashpoint take the Faultline route at close range.', '플레어벨과 발화점으로 단층로에서 근접전을 펼칩니다.'],
+  footageCrossfire: ['Aftercoil lines up targets on the crossing rails.', '애프터코일로 교차 선로에 늘어선 적을 관통합니다.'],
+  footageRelay: ['Aftercoil charges both pump relays under fire.', '애프터코일로 싸우며 펌프실의 원 안에서 중계기를 충전합니다.'],
+  footagePrism: ['A piercing build lines up shots and dodges the Prism Warden’s beam.', '관통 빌드로 조준하는 사이 프리즘 파수꾼의 빔을 피합니다.'],
+  footageEnd: ['The same Aftercoil run defeats the Crucible Heart and reaches the results screen.', '같은 애프터코일 탐사에서 도가니의 심장을 격파하고 결과 화면에 도달합니다.'],
   home: ['Fathomfall title screen', '패덤폴 타이틀 화면'],
   gameMenu: ['Game menu', '게임 메뉴'],
   metaDescription: ['A top-down roguelike set in a collapsed mine. Shoot crystal veins, wire up relics, and take the lift deeper.', '무너진 광산을 탐사하는 탑다운 로그라이크. 광맥을 부수고 유물을 연결해 지하 깊숙이 내려가세요.'],
   genre: ['Top-down roguelike', '탑다운 로그라이크'],
-  subtitle: ['Break ore veins, wire up relics, and fight your way down an abandoned mine.', '광맥을 부수고 유물을 연결해, 버려진 광산 깊숙이 내려가세요.'],
+  subtitle: ['Shoot the seams. Keep the lift running.', '광맥을 부수고 승강기를 가동하세요.'],
+  equipment: ['Equipment', '장비'],
+  changeWeapon: ['Change weapon', '무기 변경'],
+  touchAim: ['Tap to aim', '탭하여 조준'],
+  touchAimTip: ['Tap the arena to aim at a vein or foe.', '전투 구역을 탭해 광맥이나 적을 조준하세요.'],
+  breach: ['Lift fuses', '승강기 퓨즈'],
+  relay: ['Relays', '중계기'],
+  crossfire: ['Crews', '적 무리'],
+  objectiveCount: ['{label} {count}/{target}', '{label} {count}/{target}'],
+  huntFuses: ['Break marked veins and bring both fuses to the lift.', '표시된 광맥을 부수고 퓨즈 두 개를 승강기로 가져가세요.'],
+  reachLift: ['Reach the lift', '승강기로 이동'],
+  goToLift: ['Both fuses recovered. Reach the lift before the next crew.', '퓨즈를 모두 회수했습니다. 다음 적 무리가 오기 전에 승강기로 이동하세요.'],
+  powerRelays: ['Stand in each circle to charge its relay.', '원 안에 머물러 중계기를 충전하세요.'],
+  fightCrews: ['Clear both crews. The second attacks from the rail approaches.', '두 적 무리를 모두 처치하세요. 두 번째 무리는 선로를 따라 옵니다.'],
+  crossfireIncoming: ['Second crew incoming', '두 번째 무리 접근 중'],
+  relicReady: ['Relic ready ×{count}', '선택 가능 유물 ×{count}'],
+  pendingDraft: ['Choose relic · {count} ready', '유물 선택 · {count}개 가능'],
+  fitRelic: ['Fit {name}', '{name} 장착'],
+  fitSocket: ['Choose a socket for this relic.', '유물을 장착할 슬롯을 선택하세요.'],
+  installSuggested: ['Fit in slot {slot}', '{slot}번 슬롯에 장착'],
+  forgeLimit: ['One service per stop', '정차마다 한 가지 작업'],
+  tuned: ['Weapon tuned', '무기 강화 완료'],
+  challengeGuardian: ['Face {name}', '{name}에게 도전'],
+  fieldObjects: ['Veins burst when broken, damaging nearby foes and clearing rounds. Mine them while the chamber is active.', '광맥을 부수면 폭발해 주변 적에게 피해를 주고 탄환을 지웁니다. 전투 중에 광맥을 부수세요.'],
+  fieldBench: ['Charge earns relic picks at the next lift. Matching schools link, and named pairs can cross schools.', '충전량을 채우면 다음 승강기에서 유물을 선택할 수 있습니다. 같은 계열뿐 아니라 특정 조합도 연결됩니다.'],
+  fieldStops: ['The lift offers one forge service per stop. Save ore for repairs or tune your weapon.', '승강기에서 정차할 때마다 대장간 작업을 한 가지 고를 수 있습니다. 광석으로 장갑을 수리하거나 무기를 강화하세요.'],
+  fieldJobs: ['Read the lift objective. Fuse recovery, relay charging, and crossfires end differently.', '승강기 목표를 확인하세요. 퓨즈 회수, 중계기 충전, 교차 사격은 돌파 조건이 다릅니다.'],
+  endingRoutes: ['Route taken', '탐사 경로'],
+  sealed: ['Lift unlocked', '승강기 가동'],
   start: ['Start descent', '탐사 시작'],
   daily: ['Daily dive', '오늘의 탐사'],
   dailyRules: ['Everyone plays the same seed. It changes daily at 00:00 UTC.', '모두 같은 시드로 플레이합니다. 매일 한국 시간 오전 9시에 바뀝니다.'],
@@ -57,7 +94,7 @@ const text = {
   autoFireOn: ['Auto-fire on', '자동 사격 켜짐'],
   autoFireOff: ['Auto-fire off', '자동 사격 꺼짐'],
   arena: ['Combat arena. Move with WASD, aim with the mouse, hold click to fire, and press Space to dash.', '전투 구역입니다. WASD로 이동, 마우스로 조준, 클릭을 누르고 있으면 사격, 스페이스바로 대시합니다.'],
-  arenaTouch: ['Combat arena. Move with the left stick and dash with the right button. Shots aim automatically.', '전투 구역입니다. 왼쪽 조이스틱으로 이동하고 오른쪽 버튼으로 대시합니다. 조준과 사격은 자동입니다.'],
+  arenaTouch: ['Combat arena. Move with the left stick and dash with the right button. Tap the arena to aim.', '전투 구역입니다. 왼쪽 조이스틱으로 이동하고 오른쪽 버튼으로 대시합니다. 전투 구역을 탭해 조준할 수 있습니다.'],
   takeLift: ['Take the lift', '승강기 타기'],
   depth: ['Chamber {depth} / 6', '구역 {depth} / 6'],
   guardian: ['Guardian', '수호자'],
@@ -74,8 +111,8 @@ const text = {
   hintCache: ['Walk over the cache to open it', '보급함에 다가가면 열립니다'],
   cacheFound: ['Supply cache opened', '보급함을 열었습니다'],
   newRun: ['New descent', '새 탐사'],
-  chooseRig: ['Choose a weapon', '무기 선택'],
-  enter: ['Enter the Mosswell', '이끼샘으로 진입'],
+  chooseRig: ['Equipment', '장비'],
+  enter: ['Start descent', '탐사 시작'],
   seed: ['Run seed', '탐사 시드'],
   seedShort: ['Seed', '시드'],
   seedRandom: ['Random', '무작위'],
@@ -86,7 +123,7 @@ const text = {
   rank: ['Rank {rank}', '{rank}등급'],
   circuit: ['Relic circuit', '유물 회로'],
   circuitMove: ['Choose two sockets to move or swap relics.', '슬롯 두 개를 차례로 선택해 유물을 옮기거나 교환하세요.'],
-  circuitTight: ['Relics link when matching edges touch.', '같은 계열의 유물을 맞닿게 놓으면 연결됩니다.'],
+  circuitTight: ['Place relics next to each other to link their effects.', '유물을 맞닿게 배치하면 효과가 연결됩니다.'],
   circuitPreview: ['Slot {slot} · {effect}', '{slot}번 슬롯 · {effect}'],
   circuitReplacement: ['Replace {name}', '{name} 교체'],
   circuitChooseReplace: ['Choose a socket to replace.', '교체할 슬롯을 선택하세요.'],
@@ -133,7 +170,8 @@ const text = {
   rightButton: ['Right button', '오른쪽 버튼'],
   topBar: ['Top bar', '상단 버튼'],
   or: ['or', '또는'],
-  controlTip: ['A dash passes through hostile shots. Rock cover blocks shots from both sides.', '대시로 적 탄환을 통과할 수 있습니다. 바위 엄폐물은 아군과 적의 탄환을 모두 막습니다.'],
+  controlTip: ['Dash through shots. Cover blocks both sides. A vein blast clears nearby rounds.',
+    '대시로 적 탄환을 통과할 수 있습니다. 바위는 양쪽의 탄환을 막고, 광맥 폭발은 주변 탄환을 지웁니다.'],
   controlsShort: ['Move · Aim · Dash', '이동 · 조준 · 대시'],
   specialLinks: ['Special links', '특수 연결'],
   fieldCharge: ['Mint shards grant charge. At full charge, choose another relic.', '민트색 조각을 모으면 충전됩니다. 충전량이 가득 차면 유물을 하나 선택합니다.'],
@@ -150,9 +188,9 @@ export function t(key, values = {}) {
 
 const korean = {
   weapon: {
-    spindle: ['스핀들', '빠르고 정확하게 연사합니다. 명중 시 발동하는 유물과 잘 맞습니다.', '연사총'],
-    flarebell: ['플레어벨', '탄환 다섯 발을 넓게 발사합니다. 가까이 붙으면 전탄을 맞힐 수 있습니다.', '산탄총'],
-    aftercoil: ['애프터코일', '무거운 관통탄을 쏩니다. 적을 일렬로 모아 한 번에 맞히세요.', '관통포']
+    spindle: ['스핀들', '한 방향으로 빠르게 연사합니다. 명중 시 발동하는 유물과 잘 맞습니다.', '연사총', '세 번째 탄환마다 적 하나를 더 관통합니다.'],
+    flarebell: ['플레어벨', '근거리에서 산탄 다섯 발을 쏩니다. 대시하면 곧바로 다음 탄을 쏠 수 있습니다.', '산탄총', '한 번에 산탄 일곱 발을 쏩니다.'],
+    aftercoil: ['애프터코일', '일렬로 선 적을 관통하는 무거운 탄환을 쏩니다. 사격 사이에 이동하세요.', '관통포', '다음 탄환을 25% 더 빨리 발사할 수 있습니다.']
   },
   relic: {
     tempo: ['축전기', '등급당 발사 속도가 18% 증가합니다.'],
@@ -164,11 +202,11 @@ const korean = {
     magnet: ['채집 덩굴', '등급당 획득 범위가 55 늘어나고 전리품이 더 빨리 끌려옵니다.'],
     slip: ['미끄럼뿌리', '등급당 대시 재사용 대기시간이 0.24초 줄어듭니다.'],
     leech: ['심장 씨앗', '적을 다섯 마리 쓰러뜨릴 때마다 등급당 장갑을 4 회복합니다.'],
-    wisp: ['등불 정령', '주위를 도는 정령이 가까운 적에게 사격합니다. 등급이 높을수록 더 자주 쏩니다.'],
+    wisp: ['등불 정령', '고정된 등불이 범위 안의 적을 공격합니다. 대시하면 등불을 옮깁니다. 등급이 높을수록 더 자주 쏩니다.'],
     cinder: ['잿불 핵', '등급당 탄환 피해가 20% 증가합니다.'],
     shatter: ['파열 씨앗', '쓰러진 적이 폭발해 주변 적에게 피해를 줍니다. 등급이 높을수록 폭발 범위가 넓어집니다.'],
     burn: ['화로 가루', '탄환이 맞은 적을 2초 동안 불태웁니다. 등급이 높을수록 화상 피해가 증가합니다.'],
-    flash: ['발화점', '대시할 때 주변 적에게 피해를 주고 적 탄환을 지웁니다. 등급이 높을수록 범위가 넓어집니다.'],
+    flash: ['발화점', '대시가 끝날 때 폭발합니다. 통과한 적 탄환만큼 폭발이 강해집니다. 등급이 높을수록 범위가 넓어집니다.'],
     fault: ['단층선', '체력이 40% 미만인 적에게 주는 탄환 피해가 등급당 30% 증가합니다.']
   },
   school: {
@@ -178,17 +216,19 @@ const korean = {
   },
   fusion: {
     'Storm Choir': ['폭풍 합주', '갈래 번개가 적 하나에게 더 튑니다.'],
-    'Wild Hunt': ['야생 사냥', '대시하면 등불 정령이 탄환 세 발을 쏩니다.'],
-    Chainfire: ['연쇄 발화', '파열 씨앗의 폭발로 적에게 화상을 입힙니다.']
+    'Wild Hunt': ['야생 사냥', '등불 정령이 위치를 옮기자마자 탄환을 연속 발사합니다.'],
+    Chainfire: ['연쇄 발화', '파열 씨앗의 폭발로 적에게 화상을 입힙니다.'],
+    Voltstep: ['번개 발걸음', '대시 후 처음 명중한 탄환이 갈래 번개를 일으킵니다.'],
+    Breaker: ['광맥 파쇄', '대시 폭발이 범위 안의 광맥도 부숩니다.']
   },
   route: {
-    grove: ['고요한 샛길', '장갑을 22 회복하고, 다음 구역의 적이 느려집니다.'],
-    vein: ['풍부한 광맥', '다음 구역에 부술 수 있는 광맥이 두 곳 더 생깁니다.'],
-    surge: ['거센 물살', '적이 늘어나고 15% 빨라지지만, 충전 조각을 30% 더 떨어뜨립니다.']
+    grove: ['펌프실', '적의 공격을 피하며 중계기 두 대를 충전하세요. 진입 시 장갑이 16 회복됩니다.'],
+    vein: ['단층로', '광맥에서 승강기 퓨즈 두 개를 회수하세요. 전투 중 광석을 더 많이 캘 수 있습니다.'],
+    surge: ['분기 선로', '서로 교차하는 선로로 들어오는 두 무리를 처치하세요. 충전 조각이 30% 더 떨어집니다.']
   },
   forge: {
-    repair: ['장갑 수리', '장갑 36 회복'],
-    temper: ['코일 강화', '이번 탐사의 피해 +14%'],
+    repair: ['장갑 수리', '장갑 32 회복'],
+    temper: ['무기 강화', '이번 탐사 동안 무기가 강화됩니다.'],
     redraw: ['유물 정제', '유물을 하나 더 선택']
   }
 };
@@ -196,9 +236,9 @@ const korean = {
 export function catalogText(group, id, entry) {
   const translation = language === 'ko' ? korean[group]?.[id] : null;
   if (!translation) return entry;
-  const [name, description, type] = translation;
+  const [name, description, type, tuning] = translation;
   if (group === 'school') return { ...entry, name, bonus: description };
-  return { ...entry, name, description, ...(type ? { type } : {}) };
+  return { ...entry, name, description, ...(type ? { type } : {}), ...(tuning ? { tuning } : {}) };
 }
 
 const koreanBiomes = [

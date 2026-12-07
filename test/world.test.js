@@ -87,27 +87,31 @@ test('a dash crosses hostile shots and its cooldown prevents immediate reuse', (
   assert(w.player.dash < dash);
 });
 
-test('shooting and collecting a vein yields ore and opens one forge purchase per item', () => {
+test('breaking a vein gives ore and a forge stop allows one trade', () => {
   const w = start('aftercoil');
   w.veins = [{ x: w.player.x + 50, y: w.player.y - 2, hp: 27, radius: 17, dead: false }];
   w.setInput({ aim: w.veins[0], fire: true });
   for (let i = 0; i < 12; i++) w.step(1 / 90);
   assert.equal(w.mined, 1);
-  assert.equal(w.pickups.filter(item => item.kind === 'ore').length, 3);
+  assert.equal(w.pickups.find(item => item.kind === 'ore').amount, 2);
   w.stage = 'clear';
   w.openCamp();
-  assert.equal(w.ore, 3);
+  assert.equal(w.ore, 2);
+  w.ore = 10;
   w.player.hp = 40;
   w.forge('repair');
-  assert.equal(w.ore, 0);
-  assert.equal(w.player.hp, 76);
-  w.ore = 10;
-  w.forge('repair');
-  assert.equal(w.ore, 10);
+  assert.equal(w.ore, 7);
+  assert.equal(w.player.hp, 72);
+  w.forge('redraw');
+  assert.equal(w.ore, 7);
+  assert.equal(w.mode, 'camp');
+  w.descend('guardian');
+  w.clearRoom();
+  w.openCamp();
   w.forge('redraw');
   assert.equal(w.mode, 'draft');
   assert.equal(w.returnFromDraft, 'camp');
-  assert.equal(w.ore, 5);
+  assert.equal(w.ore, 2);
 });
 
 test('the last guardian gives a clear state and completes the run exactly once', () => {
@@ -180,4 +184,71 @@ test('walking into a supply cache grants its ore once', () => {
   for (let i = 0; i < 20; i++) w.step(1 / 90);
   assert(cache.open);
   assert.equal(w.ore, cache.amount);
+});
+
+test('charge banks relic picks during combat and the first lift offers three signature relics', () => {
+  const w = start();
+  w.charge = w.chargeTarget;
+  w.step(1 / 90);
+  assert.equal(w.mode, 'play');
+  assert.equal(w.draftTokens, 1);
+  w.openDraft();
+  assert.equal(w.mode, 'play');
+  w.clearRoom();
+  for (let i = 0; i < 76; i++) w.step(1 / 90);
+  assert.equal(w.mode, 'camp');
+  w.openDraft();
+  assert.deepEqual(w.offers, ['flash', 'prism', 'wisp']);
+  assert(w.chooseRelic('flash', 2));
+  assert.equal(w.mode, 'camp');
+});
+
+test('fuses require extraction and clearing freezes salvage gathering', () => {
+  const w = start();
+  for (const vein of w.veins.filter(vein => vein.fuse)) w.mine(vein);
+  for (const fuse of w.pickups.filter(pickup => pickup.kind === 'fuse')) w.collect(fuse, false);
+  w.pickups = w.pickups.filter(pickup => pickup.kind !== 'fuse');
+  w.updateEncounter(1 / 90);
+  assert.equal(w.stage, 'fight');
+  Object.assign(w.player, w.objective.exit);
+  w.updateEncounter(1 / 90);
+  assert.equal(w.stage, 'clear');
+  const leftover = w.veins.find(vein => !vein.dead);
+  w.mine(leftover);
+  assert(!leftover.dead);
+});
+
+test('relays need time in their circles rather than enemy kills', () => {
+  const w = start();
+  w.depth = 2;
+  w.enterRoom('grove');
+  for (const pad of w.pads) {
+    Object.assign(w.player, { x: pad.x, y: pad.y });
+    for (let tick = 0; tick < 222; tick++) w.updateEncounter(1 / 90);
+    assert(pad.complete);
+  }
+  assert.equal(w.stage, 'clear');
+});
+
+test('mixed-school fusion activates across an edge and dash blasts can crack a vein', () => {
+  const w = start('flarebell');
+  w.relics = [{ id: 'flash', rank: 1 }, { id: 'prism', rank: 1 }, null, null, null, null];
+  w.refreshBuild();
+  assert(w.build.active.has('Breaker'));
+  assert.equal(w.build.counts.arc, 0);
+  const vein = { x: w.player.x + 50, y: w.player.y, hp: 30, radius: 17, dead: false };
+  w.veins = [vein];
+  w.player.fire = .2;
+  w.landDash();
+  assert(vein.dead);
+  assert.equal(w.player.fire, 0);
+});
+
+test('called creatures drop no repeatable economy rewards', () => {
+  const w = start();
+  w.spawn('skitter', 362, 114, 0, true);
+  w.damage(w.enemies[0], 1000);
+  assert.equal(w.kills, 0);
+  assert.equal(w.score, 0);
+  assert.deepEqual(w.pickups, []);
 });

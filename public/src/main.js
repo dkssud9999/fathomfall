@@ -1,4 +1,4 @@
-import { WIDTH, HEIGHT, WEAPONS, RELICS, SCHOOLS, clamp, dailySeed, newSeed, normalizeSeed } from './catalog.js';
+import { WIDTH, HEIGHT, WEAPONS, RELICS, SCHOOLS, clamp, dailySeed, newSeed, normalizeSeed, suggestSocket } from './catalog.js';
 import { World } from './world.js';
 import { Scene, icon } from './scene.js';
 import { Sound } from './audio.js';
@@ -6,7 +6,7 @@ import { Vista } from './vista.js';
 import { t, catalogText, biomeText, getLanguage, languageFor, setLanguage } from './locale.js';
 import {
   points, clock, loadoutPanel, draftPanel, campPanel, pausePanel, quitPanel, resultPanel,
-  controlsPanel, guidePanel, settingsPanel, weapon
+  controlsPanel, guidePanel, settingsPanel, weapon, roomName
 } from './panels.js';
 
 const $ = id => document.getElementById(id);
@@ -46,6 +46,8 @@ let lastTime = 0;
 let accumulator = 0;
 let lastHud = 0;
 let pointerPosition = null;
+let touchAim = null;
+let lastDrawMode;
 
 function readSave() {
   try {
@@ -67,6 +69,7 @@ function reducedEffects() {
 function resetInput() {
   keys.clear();
   shooting = false;
+  touchAim = null;
   dashQueued = false;
   stickPointer = null;
   stickInput = { x: 0, y: 0 };
@@ -93,9 +96,15 @@ function showToast(message) {
 }
 
 function syncRecord() {
-  const label = $('home-record');
-  label.hidden = !stored.best;
-  if (stored.best) label.textContent = t('bestScore', { score: points(stored.best.score), depth: stored.best.depth });
+  const label = $('home-record'), best = stored.expeditionBest;
+  label.hidden = !best;
+  if (best) label.textContent = t('bestScore', { score: points(best.score), depth: best.depth });
+}
+
+function syncEquipment() {
+  const equipped = weapon(WEAPONS[stored.weapon] ? stored.weapon : 'spindle');
+  $('equipped-name').textContent = equipped.name;
+  $('equipped-glyph').innerHTML = icon(equipped.glyph);
 }
 
 function applyLocale() {
@@ -112,6 +121,7 @@ function applyLocale() {
   canvas.setAttribute('aria-label', t(touch ? 'arenaTouch' : 'arena'));
   setAudioButton();
   syncRecord();
+  syncEquipment();
   if (world.mode !== 'idle') {
     updateRoomLabel();
     updateSlots();
@@ -129,7 +139,7 @@ function syncTouch() {
 
 function refreshModal() {
   const pages = {
-    loadout: () => loadoutPanel({ ...loadout, record: loadout.daily && stored.daily?.seed === loadout.seed ? stored.daily : null }),
+    loadout: () => loadoutPanel({ ...loadout, record: loadout.daily ? stored.expeditionDaily?.[loadout.seed] : null }),
     controls: controlsPanel,
     settings: () => settingsPanel(sound.enabled, reducedEffects()),
     guide: () => guidePanel(guideTab),
@@ -191,23 +201,27 @@ function openLoadout(daily = false, seed = '', weapon = stored.weapon) {
   openModal('loadout');
 }
 
-function startRun() {
-  const value = $('run-seed').value.trim();
+function startRun(fromPanel = true) {
+  const input = fromPanel ? $('run-seed') : null;
+  const value = input?.value.trim() ?? '';
   const seed = normalizeSeed(value);
-  const invalid = Boolean(value && !seed);
-  $('seed-error').hidden = !invalid;
-  $('run-seed').setAttribute('aria-invalid', String(invalid));
-  if (invalid) {
-    $('run-seed').focus();
-    return;
+  if (input) {
+    const invalid = Boolean(value && !seed);
+    $('seed-error').hidden = !invalid;
+    input.setAttribute('aria-invalid', String(invalid));
+    if (invalid) {
+      input.focus();
+      return;
+    }
   }
-  stored.weapon = loadout.weapon;
+  const rig = fromPanel ? loadout.weapon : WEAPONS[stored.weapon] ? stored.weapon : 'spindle';
+  stored.weapon = rig;
   save();
   auto = touch;
   pointerPosition = null;
   aim = null;
   sound.wake();
-  world.start(seed || newSeed(), loadout.weapon, loadout.daily);
+  world.start(seed || newSeed(), rig, fromPanel && loadout.daily);
 }
 
 function titleScreen() {
@@ -219,7 +233,7 @@ function titleScreen() {
   document.body.classList.remove('in-run');
   window.scrollTo(0, 0);
   syncRecord();
-  home.querySelector('[data-action="loadout"]').focus({ preventScroll: true });
+  $('dive').focus({ preventScroll: true });
 }
 
 function pause() {
@@ -236,9 +250,13 @@ function resume() {
 
 function updateRecord() {
   const current = { score: world.score, depth: world.depth + 1, time: world.elapsed, seed: world.seed, won: world.won };
-  record = current.score > (stored.best?.score ?? 0);
-  if (record) stored.best = current;
-  if (world.daily && (stored.daily?.seed !== current.seed || stored.daily.score < current.score)) stored.daily = current;
+  record = current.score > (stored.expeditionBest?.score ?? 0);
+  if (record) stored.expeditionBest = current;
+  if (world.daily) {
+    const daily = stored.expeditionDaily ?? {};
+    if (current.score > (daily[current.seed]?.score ?? 0)) daily[current.seed] = current;
+    stored.expeditionDaily = Object.fromEntries(Object.entries(daily).sort(([a], [b]) => b.localeCompare(a)).slice(0, 21));
+  }
   save();
 }
 
@@ -254,13 +272,16 @@ function updateSlots() {
 function updateRoomLabel() {
   const zone = biomeText(world.zone);
   $('depth-label').textContent = t('depth', { depth: world.depth + 1 }) + ' · ' + zone.name;
-  $('room-title').textContent = zone.rooms[world.depth % 2];
-  $('weapon-name').innerHTML = icon(world.weapon.glyph) + '<span>' + weapon(world.weaponId).name + '</span>';
+  $('room-title').textContent = roomName(world);
+  $('weapon-name').innerHTML = icon(world.weapon.glyph) + '<span>' + weapon(world.weaponId).name + '</span>' +
+    (world.tempers ? '<span class="tuned" title="' + t('tuned') + '">' + icon('check') + '</span>' : '');
+  const mission = { breach: 'fuse', relay: 'relay', crossfire: 'split', guardian: 'shield' };
+  $('objective-icon').innerHTML = icon(mission[world.objective.type]);
   $('chamber-track').innerHTML = Array.from({ length: 6 }, (_, i) =>
     '<i class="' + (i < world.depth ? 'cleared' : i === world.depth ? 'current' : '') + '"></i>').join('');
 }
 
-function onWorldEvent(event, id) {
+function onWorldEvent(event) {
   sound.play(event, world.weaponId);
   switch (event) {
     case 'room':
@@ -282,11 +303,7 @@ function onWorldEvent(event, id) {
       break;
     case 'relic':
       updateSlots();
-      if (world.mode === 'camp') openModal('camp');
-      else {
-        closeModal(true);
-        showToast(t('relicInstalled', { name: catalogText('relic', id, RELICS[id]).name }));
-      }
+      openModal('camp');
       break;
     case 'cache':
       showToast(t('cacheFound'));
@@ -301,6 +318,7 @@ function onWorldEvent(event, id) {
       break;
     case 'forge':
       refreshModal();
+      updateRoomLabel();
       updateHud();
       break;
     case 'finish':
@@ -317,7 +335,9 @@ function updateHud() {
   $('hull-fill').style.width = p.hp / p.maxHp * 100 + '%';
   $('hull-meter').classList.toggle('critical', p.hp <= p.maxHp * .25);
   $('charge-fill').style.width = Math.min(1, world.charge / world.chargeTarget) * 100 + '%';
-  $('level-text').textContent = t('level', { level: world.level });
+  const draftCount = world.draftTokens;
+  $('level-text').textContent = draftCount ? t('relicReady', { count: draftCount }) : t('level', { level: world.level });
+  $('level-text').classList.toggle('relic-ready', draftCount > 0);
   $('ore-text').textContent = world.ore;
   $('dash-text').textContent = p.dash > 0 ? t('remaining', { time: p.dash.toFixed(1) }) : t('ready');
   $('touch-dash').style.setProperty('--dash-fraction', (1 - p.dash / world.stats.dash) * 100 + '%');
@@ -333,20 +353,27 @@ function updateHud() {
   }
   const banner = world.banner;
   $('room-banner').classList.toggle('boss', banner?.kind === 'boss');
-  $('room-banner').style.opacity = banner && (!boss || banner.title === 'guardianRage') ?
+  $('room-banner').style.opacity = banner && banner.title !== 'room' && (!boss || banner.title === 'guardianRage') ?
     Math.max(0, Math.min(1, banner.life * 3, (banner.max - banner.life) * 6)) : 0;
   const zone = biomeText(world.zone);
   $('banner-title').textContent = !banner ? '' : banner.title === 'room' ? zone.rooms[world.depth % 2] :
     banner.title === 'guardian' ? zone.boss : t(banner.title, { wave: world.wave + 1 });
   $('banner-detail').textContent = !banner?.detail ? '' : banner.detail === 'biome' ? zone.name : t(banner.detail);
-  $('take-lift').hidden = world.stage !== 'clear' || world.depth === 5 || world.clearTime < .45 || world.mode !== 'play';
-  $('wave-flag').textContent = world.stage === 'clear' ? t('cleared') : world.isBoss ? t('guardian') : t('waveCount', { wave: world.wave + 1 });
+  const objective = world.objective;
+  const openExit = objective.exit && objective.progress >= objective.target;
+  const progress = objective.type === 'guardian' ? t('guardian') : openExit ? t('reachLift') :
+    t('objectiveCount', { label: t(objective.type), count: objective.progress, target: objective.target });
+  const progressLabel = $('objective-progress');
+  const status = world.stage === 'clear' ? t('sealed') : progress;
+  if (progressLabel.textContent !== status) progressLabel.textContent = status;
+  const notes = { breach: 'huntFuses', relay: 'powerRelays', crossfire: 'fightCrews' };
+  const objectiveNote = $('objective-note');
+  const showNote = world.stage === 'fight' && notes[objective.type] && (openExit || world.roomTime < 12);
+  objectiveNote.hidden = !showNote;
+  if (showNote) objectiveNote.textContent = t(openExit ? 'goToLift' : notes[objective.type]);
   const hint = $('stage-hint');
-  const tutorial = world.depth === 0 && world.roomTime < 8;
-  const harvest = world.stage === 'clear' && world.clearTime > .45 && world.depth < 5;
-  const cache = world.layout.cache && !world.layout.cache.open;
-  hint.hidden = !((tutorial || harvest) && world.mode === 'play');
-  hint.textContent = t(harvest ? cache ? 'hintCache' : 'hintHarvest' : touch ? 'hintTouch' : 'hintKeys');
+  hint.hidden = !(world.stage === 'fight' && world.depth === 0 && world.roomTime < 8);
+  hint.textContent = t(touch ? 'touchAimTip' : 'hintKeys');
 }
 
 function toggleAuto() {
@@ -372,21 +399,26 @@ async function copySeed() {
     field.setAttribute('aria-label', t('seedLink'));
     field.value = url.href;
     field.readOnly = true;
-    content.querySelector('.result-seed').replaceWith(field);
-    field.select();
+    const row = kind === 'result' ? content.querySelector('.result-seed') : null;
+    if (row) {
+      row.replaceWith(field);
+      field.select();
+    }
   }
 }
 
 function chooseRelic(id) {
-  if (world.chooseRelic(id)) return;
+  if (world.build.ranks[id] && world.chooseRelic(id)) return;
+  if (replacement === id) return;
   replacement = id;
   refreshModal();
-  panel.querySelector('[data-action="socket"]')?.focus({ preventScroll: true });
+  const index = suggestSocket(world.relics, id);
+  panel.querySelector('[data-action="socket"][data-index="' + Math.max(0, index) + '"]')?.focus({ preventScroll: true });
 }
 
 function chooseSocket(index) {
   if (kind === 'draft') {
-    if (replacement) world.chooseRelic(replacement, index);
+    if (replacement && (world.relics.every(Boolean) || !world.relics[index])) world.chooseRelic(replacement, index);
     return;
   }
   if (socket < 0 || socket === index) {
@@ -418,13 +450,7 @@ document.addEventListener('click', event => {
   sound.wake();
   const { action, id, index } = button.dataset;
   switch (action) {
-    case 'home':
-      if (world.mode === 'play') {
-        pause();
-        openModal('quit');
-      } else if (world.mode === 'result') titleScreen();
-      else if (world.mode === 'idle') home.querySelector('[data-action="loadout"]').focus();
-      break;
+    case 'dive': startRun(false); break;
     case 'sound':
       stored.audio = !sound.enabled;
       sound.toggle(stored.audio);
@@ -462,6 +488,9 @@ document.addEventListener('click', event => {
       const oldSeed = $('run-seed').value.trim();
       loadout.seed = normalizeSeed(oldSeed);
       loadout.weapon = id;
+      stored.weapon = id;
+      save();
+      syncEquipment();
       refreshModal();
       $('run-seed').value = oldSeed;
       break;
@@ -473,7 +502,7 @@ document.addEventListener('click', event => {
     case 'back-pause': openModal('pause'); break;
     case 'menu': titleScreen(); break;
     case 'autofire': toggleAuto(); break;
-    case 'lift': world.openCamp(); break;
+    case 'draft': world.openDraft(); break;
     case 'route': world.descend(id); break;
     case 'forge': world.forge(id); break;
     case 'relic': chooseRelic(id); break;
@@ -523,7 +552,7 @@ document.addEventListener('keydown', event => {
   if (kind) return;
   if (world.mode === 'idle' && code === 'Enter' && !target.closest('button')) {
     event.preventDefault();
-    openLoadout();
+    startRun(false);
   }
   if (world.mode !== 'play') return;
   if (code === 'Escape' || code === 'KeyP') {
@@ -531,7 +560,6 @@ document.addEventListener('keydown', event => {
     if (!repeat) pause();
     return;
   }
-  if (code === 'KeyE' && !repeat) world.openCamp();
   if (code === 'KeyF' && !repeat) toggleAuto();
   if (['Space', 'ShiftLeft', 'ShiftRight'].includes(code)) {
     if (code === 'Space' && target.closest('button') && target !== canvas) return;
@@ -557,8 +585,21 @@ function pointer(event) {
 
 canvas.addEventListener('pointermove', pointer);
 canvas.addEventListener('pointerleave', () => { pointerPosition = null; });
+function aimAt(clientX, clientY) {
+  const bounds = canvas.getBoundingClientRect();
+  const camera = scene.camera(world);
+  return {
+    x: clamp((clientX - bounds.left) / bounds.width * canvas.width + camera.x, 0, WIDTH),
+    y: clamp((clientY - bounds.top) / bounds.height * canvas.height - camera.y, 0, HEIGHT)
+  };
+}
+
 canvas.addEventListener('pointerdown', event => {
-  if (world.mode !== 'play' || event.button !== 0 || event.pointerType === 'touch') return;
+  if (world.mode !== 'play' || event.button !== 0) return;
+  if (event.pointerType === 'touch') {
+    touchAim = { ...aimAt(event.clientX, event.clientY), until: world.elapsed + 1.25 };
+    return;
+  }
   pointer(event);
   shooting = true;
   canvas.focus({ preventScroll: true });
@@ -615,22 +656,19 @@ function playerInput() {
   const direction = codes => codes.some(code => keys.has(code));
   const dx = Number(direction(['KeyD', 'ArrowRight'])) - Number(direction(['KeyA', 'ArrowLeft']));
   const dy = Number(direction(['KeyS', 'ArrowDown'])) - Number(direction(['KeyW', 'ArrowUp']));
-  if (pointerPosition) {
-    const bounds = canvas.getBoundingClientRect();
-    const camera = scene.camera(world);
-    aim = {
-      x: clamp((pointerPosition.x - bounds.left) / bounds.width * canvas.width + camera.x, 0, WIDTH),
-      y: clamp((pointerPosition.y - bounds.top) / bounds.height * canvas.height - camera.y, 0, HEIGHT)
-    };
-  }
-  return { x: dx || stickInput.x, y: dy || stickInput.y, aim, fire: shooting, auto: auto || touch, dash: dashQueued };
+  if (pointerPosition) aim = aimAt(pointerPosition.x, pointerPosition.y);
+  if (touchAim && world.elapsed >= touchAim.until) touchAim = null;
+  return { x: dx || stickInput.x, y: dy || stickInput.y, aim: touchAim ?? aim, fire: shooting || Boolean(touchAim),
+    auto: auto || touch, dash: dashQueued };
 }
 
 const STEP = 1 / 90;
 function frameLoop(now) {
-  const delta = lastTime ? Math.min(.07, (now - lastTime) / 1000) : 0;
+  const delta = lastTime ? Math.min(.145, (now - lastTime) / 1000) : 0;
   lastTime = now;
-  sound.tick(world.mode === 'play', world.zone);
+  const soundMode = world.mode === 'play' && world.stage === 'fight' ? world.isBoss ? 'boss' : 'combat' :
+    world.mode === 'camp' || world.mode === 'draft' || world.mode === 'idle' ? 'quiet' : 'silence';
+  sound.tick(soundMode, world.zone);
   if (world.mode === 'play') {
     accumulator += delta;
     const input = playerInput();
@@ -644,12 +682,13 @@ function frameLoop(now) {
   } else accumulator = 0;
   if (!home.hidden) vista.draw(now, reducedEffects());
   if (world.mode !== 'idle') {
-    if (now - lastHud > 72) {
+    if (lastDrawMode !== world.mode || (world.mode === 'play' && now - lastHud > 72)) {
       updateHud();
       lastHud = now;
     }
-    if (world.mode === 'play' || delta === 0 || now - lastHud < 2) scene.draw(world, pointerPosition && aim);
+    if (world.mode === 'play' || lastDrawMode !== world.mode) scene.draw(world, touchAim ?? (pointerPosition && aim));
   }
+  lastDrawMode = world.mode;
   requestAnimationFrame(frameLoop);
 }
 

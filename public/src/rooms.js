@@ -21,18 +21,28 @@ const LAYOUTS = [
   }
 ];
 
-export function roomLayout(seed, zone, boss) {
+export function roomLayout(seed, zone, boss, objective = 'breach') {
   const random = rng(seed + '/landmarks');
   const layout = LAYOUTS[zone];
   const mirrored = random() < .5;
   const xy = ([x, y]) => ({ x: mirrored ? WIDTH - x : x, y });
-  const cover = (boss ? [[155, 259, 110, 59], [733, 334, 113, 66]] : layout.cover).map(([x, y, w, h]) => ({
+  const alternates = {
+    relay: [[160, 204, 144, 53], [692, 310, 141, 55], [468, 116, 100, 56]],
+    crossfire: [[282, 106, 99, 62], [627, 391, 96, 64], [179, 377, 79, 53], [762, 126, 76, 55]]
+  };
+  const guardianCover = zone === 0 ? [[150, 257, 113, 66], [733, 334, 113, 66]] :
+    zone === 1 ? [[274, 225, 70, 116], [690, 231, 74, 119]] : [[193, 332, 122, 56], [701, 367, 108, 59]];
+  const cover = (boss ? guardianCover : alternates[objective] ?? layout.cover).map(([x, y, w, h]) => ({
     x: mirrored ? WIDTH - x - w : x, y, w, h
   }));
   const ore = (boss ? [[99, 179], [481, 112], [890, 187], [861, 465], [628, 452], [326, 475], [104, 424]] : layout.ore).map(xy);
+  const fusePoints = [[176 + random() * 42, 337 + random() * 70], [809 - random() * 45, 142 + random() * 63]].map(xy);
+  const pads = [[232, 340], [770, 218]].map(xy);
+  const rails = boss ? [[81, 489], [330, 489], [500, 511], [668, 489], [921, 489]] : objective === 'crossfire' ?
+    [[64, 177], [282, 177], [403, 305], [588, 305], [726, 192], [932, 192]] : layout.tracks;
   return {
-    cover, ore, rails: (boss ? [[81, 489], [330, 489], [500, 495], [668, 489], [921, 489]] : layout.tracks).map(xy),
-    cache: boss ? null : { ...xy(layout.cache), open: false, amount: zone === 0 ? 2 : 3 }
+    cover, ore, fusePoints, pads, rails: rails.map(xy),
+    cache: boss ? null : { ...spawnPoint(cover, xy(layout.cache), 20), open: false, amount: 2 }
   };
 }
 

@@ -6,17 +6,20 @@ export const TAU = Math.PI * 2;
 export const WEAPONS = {
   spindle: {
     name: 'Spindle', type: 'Repeater', glyph: 'spindle', color: '#b6f5cb',
-    description: 'A rapid, accurate stream. Best at putting hit-triggered relics to work.',
+    description: 'Fast, steady fire. Hold a lane and stack effects that trigger on hit.',
+    tuning: 'Every third shot pierces an extra target.',
     interval: .138, damage: 11, speed: 860, spread: .045, pellets: 1, pierce: 0, size: 4
   },
   flarebell: {
     name: 'Flarebell', type: 'Scattercaster', glyph: 'flarebell', color: '#ffc084',
-    description: 'Five wide sparks. Close the distance to land the whole burst.',
+    description: 'Five pellets up close. A dash chambers the next burst.',
+    tuning: 'Seven pellets per burst.',
     interval: .41, damage: 9.4, speed: 680, spread: .64, pellets: 5, pierce: 0, size: 4
   },
   aftercoil: {
     name: 'Aftercoil', type: 'Lance', glyph: 'aftercoil', color: '#cbb1fa',
-    description: 'A heavy piercing bolt. Line up a crowd to hit it all with one shot.',
+    description: 'A heavy bolt that cuts through a line. Move between shots.',
+    tuning: 'The next bolt chambers 25% sooner.',
     interval: .49, damage: 43, speed: 1030, spread: 0, pellets: 1, pierce: 3, size: 5
   }
 };
@@ -61,31 +64,33 @@ export const RELICS = {
   magnet: { name: 'Gathering Vine', school: 'root', glyph: 'magnet', description: 'Pickup reach grows by 55 per rank. Salvage drifts in faster.' },
   slip: { name: 'Sliproot', school: 'root', glyph: 'dash', description: 'Dash recharges 0.24 seconds sooner per rank.' },
   leech: { name: 'Heartseed', school: 'root', glyph: 'heart', description: 'Restore 4 hull per rank for every five creatures defeated.' },
-  wisp: { name: 'Lantern Wisp', school: 'root', glyph: 'sun', description: 'An orbiting wisp fires at nearby foes. Rank makes it shoot faster.' },
+  wisp: { name: 'Lantern Wisp', school: 'root', glyph: 'sun', description: 'A stationary lantern fires at foes in its circle. Dashing relocates it. Rank increases its fire rate.' },
   cinder: { name: 'Cinder Core', school: 'ember', glyph: 'flame', description: '+20% shot damage per rank.' },
   shatter: { name: 'Shatter Seed', school: 'ember', glyph: 'burst', description: 'Fallen creatures burst and damage nearby foes. Rank widens the blast.' },
   burn: { name: 'Furnace Dust', school: 'ember', glyph: 'sun', description: 'Shots scorch creatures for two seconds. Rank increases scorch damage.' },
-  flash: { name: 'Flashpoint', school: 'ember', glyph: 'dash', description: 'Dashing blasts foes and clears hostile shots nearby. Rank widens the blast.' },
+  flash: { name: 'Flashpoint', school: 'ember', glyph: 'dash', description: 'Detonate when a dash ends. Each round you cross makes the blast stronger. Rank widens the blast.' },
   fault: { name: 'Faultline', school: 'ember', glyph: 'pick', description: 'Shots deal +30% damage per rank to foes below 40% health.' }
 };
 
 export const LINKS = [
   { pair: ['fork', 'prism'], name: 'Storm Choir', description: 'Forked arcs leap to a second foe.' },
-  { pair: ['wisp', 'slip'], name: 'Wild Hunt', description: 'Dashes trigger a burst from your wisp.' },
-  { pair: ['shatter', 'burn'], name: 'Chainfire', description: 'Shatter blasts also ignite their targets.' }
+  { pair: ['wisp', 'slip'], name: 'Wild Hunt', description: 'Your lantern fires a burst as soon as it relocates.' },
+  { pair: ['shatter', 'burn'], name: 'Chainfire', description: 'Shatter blasts also ignite their targets.' },
+  { pair: ['slip', 'fork'], name: 'Voltstep', description: 'The first shot to hit after each dash triggers a forked arc.' },
+  { pair: ['flash', 'prism'], name: 'Breaker', description: 'Dash blasts also fracture ore veins they reach.' }
 ];
 
 export const SOCKET_EDGES = [[0, 1], [1, 2], [3, 4], [4, 5], [0, 3], [1, 4], [2, 5]];
 
 export const ROUTES = {
-  grove: { name: 'Quiet Trail', glyph: 'leaf', description: 'Start with a 22 hull repair and gentler waves.', health: 22, yield: 1, speed: .91, veins: 0 },
-  vein: { name: 'Rich Seam', glyph: 'prism', description: 'Two extra ore veins to harvest.', health: 0, yield: 1, speed: 1, veins: 2 },
-  surge: { name: 'Wild Current', glyph: 'bolt', description: 'More foes, 15% faster. Each drops 30% more charge.', health: 0, yield: 1.3, speed: 1.15, veins: 0 }
+  grove: { name: 'Pump Gallery', glyph: 'bolt', type: 'relay', description: 'Hold two relays under fire. Restore 16 hull on entry.', health: 16, yield: 1 },
+  vein: { name: 'Faultline', glyph: 'pick', type: 'breach', description: 'Recover two lift fuses from volatile seams. Mine extra ore while the seams are live.', yield: 1 },
+  surge: { name: 'Switchyard', glyph: 'split', type: 'crossfire', description: 'Fight two crews on crossing rails. They drop 30% more charge.', yield: 1.3 }
 };
 
 export const FORGE = {
-  repair: { name: 'Patch hull', glyph: 'heart', price: 3, description: 'Restore 36 hull' },
-  temper: { name: 'Temper coil', glyph: 'flame', price: 6, description: '+14% damage this run' },
+  repair: { name: 'Patch hull', glyph: 'heart', price: 3, description: 'Restore 32 hull' },
+  temper: { name: 'Tune weapon', glyph: 'flame', price: 5, description: '' },
   redraw: { name: 'Refine a relic', glyph: 'prism', price: 5, description: 'Draft another relic' }
 };
 
@@ -170,13 +175,13 @@ export function circuit(slots) {
   }
   for (const [from, to] of SOCKET_EDGES) {
     const a = slots[from], b = slots[to];
-    if (!a || !b || RELICS[a.id].school !== RELICS[b.id].school) continue;
+    if (!a || !b) continue;
     const school = RELICS[a.id].school;
-    counts[school]++;
-    edges.push({ from, to, school });
-    for (const link of LINKS) {
-      if (link.pair.includes(a.id) && link.pair.includes(b.id)) active.add(link.name);
-    }
+    const sameSchool = school === RELICS[b.id].school;
+    const link = LINKS.find(link => link.pair.includes(a.id) && link.pair.includes(b.id));
+    if (sameSchool) counts[school]++;
+    if (link) active.add(link.name);
+    if (sameSchool || link) edges.push({ from, to, school: sameSchool ? school : null, fusion: link?.name });
   }
   return { ranks, counts, active, edges };
 }
